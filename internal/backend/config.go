@@ -48,9 +48,6 @@ type RPCConfig struct {
 	CookieFile string `json:"cookie_file,omitempty"`
 }
 
-// MaxSavedServersPerNetwork bounds the saved server list kept for one network.
-const MaxSavedServersPerNetwork = 20
-
 // maxFilteredServers bounds how many entries are offered for one network, so a
 // hostile or corrupt config cannot create an unbounded picker.
 const maxFilteredServers = 100

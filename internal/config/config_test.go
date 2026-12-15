@@ -170,7 +170,7 @@ func TestLoadExplorerURL(t *testing.T) {
 	}
 }
 
-func TestLoadOldConfigWithoutSavedServers(t *testing.T) {
+func TestLoadOldConfigWithoutServerNetwork(t *testing.T) {
 	cm := newTestConfigManager(t)
 	raw := `{
   "version": 1,
@@ -196,9 +196,6 @@ func TestLoadOldConfigWithoutSavedServers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old config failed to load: %v", err)
 	}
-	if got.SavedServers != nil {
-		t.Fatalf("saved servers = %+v, want nil for old config", got.SavedServers)
-	}
 	if len(got.RecentServers) != 1 || got.RecentServers[0].Name != "Blockstream" || got.RecentServers[0].Network != "" {
 		t.Fatalf("recent servers = %+v", got.RecentServers)
 	}
@@ -223,58 +220,5 @@ func TestLoadOldConfigWithoutSavedServers(t *testing.T) {
 	recent := doc["recent_servers"].([]any)[0].(map[string]any)
 	if _, ok := recent["network"]; ok {
 		t.Fatalf("legacy recent server gained a network field:\n%s", data)
-	}
-}
-
-func TestSavedServersPersistPerNetwork(t *testing.T) {
-	cm := newTestConfigManager(t)
-	cfg := &AppConfig{
-		Version:          1,
-		FirstRunComplete: true,
-		SavedServers: []backend.SavedServer{
-			{Name: "Main", Host: "main.example", Port: 50002, UseSSL: true, Network: "mainnet"},
-			{Name: "Test", Host: "test.example", Port: 40002, UseSSL: true, Network: "testnet4"},
-		},
-	}
-	if err := cm.Save(cfg); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	got, err := cm.Load()
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if len(got.SavedServers) != 2 || got.SavedServers[0].Network != "mainnet" || got.SavedServers[1].Network != "testnet" {
-		t.Fatalf("saved servers = %+v", got.SavedServers)
-	}
-}
-
-func TestValidateSavedServersBoundsAndFields(t *testing.T) {
-	cases := []struct {
-		name    string
-		servers []backend.SavedServer
-		wantOK  bool
-	}{
-		{name: "valid", servers: []backend.SavedServer{{Host: "server.example", Port: 50002, Network: "mainnet"}}, wantOK: true},
-		{name: "bad host", servers: []backend.SavedServer{{Host: "127.0.0.1@evil.example", Port: 50002}}, wantOK: false},
-		{name: "bad port", servers: []backend.SavedServer{{Host: "server.example", Port: 70000}}, wantOK: false},
-		{name: "bad network", servers: []backend.SavedServer{{Host: "server.example", Port: 50002, Network: "regtest"}}, wantOK: false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			cm := newTestConfigManager(t)
-			res := cm.Validate(&AppConfig{Version: 1, SavedServers: tc.servers})
-			if res.Valid != tc.wantOK {
-				t.Fatalf("valid = %v, want %v (errors %+v)", res.Valid, tc.wantOK, res.Errors)
-			}
-		})
-	}
-
-	many := make([]backend.SavedServer, MaxSavedServersTotal+1)
-	for i := range many {
-		many[i] = backend.SavedServer{Host: "server.example", Port: 50002 + i, Network: "mainnet"}
-	}
-	cm := newTestConfigManager(t)
-	if res := cm.Validate(&AppConfig{Version: 1, SavedServers: many}); res.Valid {
-		t.Fatal("config with too many saved servers should be rejected")
 	}
 }

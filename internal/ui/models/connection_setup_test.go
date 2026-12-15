@@ -221,9 +221,6 @@ func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers
 			{Name: "Legacy Test Public", Host: "mempool.space", Port: 40002, UseSSL: true},
 			{Name: "Legacy Unknown", Host: "unknown.example", Port: 50001},
 		},
-		SavedServers: []backend.SavedServer{
-			{Name: "Main Saved", Host: "main-saved.example", Port: 50002, UseSSL: true, Network: "mainnet"},
-		},
 	}
 	cm := newSwitcherConfigManager(t, cfg)
 	m := NewConnectionSetupModel(cm, false)
@@ -266,8 +263,7 @@ func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers
 	if len(loaded.RecentServers) != 4 {
 		t.Fatalf("config recent count = %d, want 4", len(loaded.RecentServers))
 	}
-	if loaded.AutoLockMinutes != 15 || !loaded.StealthMode || len(loaded.SavedServers) != 1 ||
-		loaded.SavedServers[0].Name != "Main Saved" {
+	if loaded.AutoLockMinutes != 15 || !loaded.StealthMode {
 		t.Fatalf("deleting a recent server changed other config: %+v", loaded)
 	}
 
