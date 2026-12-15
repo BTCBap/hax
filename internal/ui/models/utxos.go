@@ -145,6 +145,11 @@ type UTXOsModel struct {
 	editTxID   string
 	labelInput textinput.Model
 
+	// Search filter state
+	filterMode  bool
+	filterInput textinput.Model
+	filterText  string
+
 	// Copy notification
 	showCopied bool
 	copiedTime time.Time
@@ -168,12 +173,18 @@ func NewUTXOsModel(walletManager WalletService, configManager *config.ConfigMana
 	labelInput.CharLimit = 255
 	labelInput.SetWidth(60)
 
+	filterInput := newTextInput()
+	filterInput.Placeholder = "Search coins..."
+	filterInput.CharLimit = 100
+	filterInput.SetWidth(60)
+
 	return UTXOsModel{
 		walletManager: walletManager,
 		configManager: configManager,
 		loading:       false,
 		itemsPerPage:  12,
 		labelInput:    labelInput,
+		filterInput:   filterInput,
 		isActive:      true,
 		displayUnit:   loadDisplayUnit(configManager),
 	}
@@ -246,6 +257,10 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			var cmd tea.Cmd
 			m.labelInput, cmd = m.labelInput.Update(msg)
 			cmds = append(cmds, cmd)
+		} else if m.filterMode {
+			var cmd tea.Cmd
+			m.filterInput, cmd = m.filterInput.Update(msg)
+			cmds = append(cmds, cmd)
 		}
 
 	case tea.KeyPressMsg:
@@ -275,10 +290,33 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		}
 
+		if m.filterMode {
+			switch msg.String() {
+			case "esc":
+				m.filterMode = false
+				m.filterInput.SetValue("")
+				m.setFilter("")
+				return m, nil
+			case "enter":
+				m.filterMode = false
+				m.setFilter(strings.TrimSpace(m.filterInput.Value()))
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.filterInput, cmd = m.filterInput.Update(msg)
+				return m, cmd
+			}
+		}
+
 		switch msg.String() {
 		case "esc", "q":
 			m.isActive = false
 			return m, Navigate(StateMainDashboard)
+
+		case "/":
+			m.filterMode = true
+			m.filterInput.Focus()
+			return m, textinput.Blink
 
 		case "c":
 			// Copy selected UTXO outpoint (txid:vout)
@@ -414,9 +452,21 @@ func (m *UTXOsModel) getAbsoluteIndex() int {
 	return m.currentPage*m.itemsPerPage + m.selectedIdx
 }
 
-// CapturesTextInput reports whether the label editor owns the keyboard.
+// CapturesTextInput reports whether a text field (label or filter) owns the
+// keyboard.
 func (m UTXOsModel) CapturesTextInput() bool {
-	return m.editMode
+	return m.editMode || m.filterMode
+}
+
+// setFilter applies a search filter, resetting paging and selection when the
+// filter text changes.
+func (m *UTXOsModel) setFilter(text string) {
+	if m.filterText != text {
+		m.filterText = text
+		m.currentPage = 0
+		m.selectedIdx = 0
+	}
+	m.sortAndUpdateTable()
 }
 
 func (m *UTXOsModel) sortAndUpdateTable() {
