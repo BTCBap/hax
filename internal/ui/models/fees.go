@@ -34,6 +34,12 @@ type FeesMsg struct {
 	Err       error
 }
 
+// FeeHistogramMsg carries a mempool fee histogram refresh result.
+type FeeHistogramMsg struct {
+	Bins []backend.FeeHistogramBin
+	Err  error
+}
+
 type feesAgeTickMsg time.Time
 
 // FeesModel shows the fee targets reported by the selected backend. It reads
@@ -50,6 +56,10 @@ type FeesModel struct {
 	err        error
 	updatedAt  time.Time
 	serverName string
+
+	histogram       []backend.FeeHistogramBin
+	histogramErr    error
+	histogramLoaded bool
 
 	spinner  spinner.Model
 	isActive bool
@@ -77,7 +87,7 @@ func NewFeesModel(walletManager WalletService, configManager *config.ConfigManag
 }
 
 func (m FeesModel) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, fetchFees(m.walletManager))
+	return tea.Batch(m.spinner.Tick, fetchFees(m.walletManager), fetchFeeHistogram(m.walletManager))
 }
 
 func fetchFees(wm WalletService) tea.Cmd {
@@ -87,6 +97,16 @@ func fetchFees(wm WalletService) tea.Cmd {
 		}
 		estimates, err := wm.GetFeeEstimates()
 		return FeesMsg{Estimates: estimates, Err: err}
+	}
+}
+
+func fetchFeeHistogram(wm WalletService) tea.Cmd {
+	return func() tea.Msg {
+		if wm == nil {
+			return FeeHistogramMsg{Err: backend.ErrHistogramUnsupported}
+		}
+		bins, err := wm.FeeHistogram()
+		return FeeHistogramMsg{Bins: bins, Err: err}
 	}
 }
 
@@ -118,6 +138,14 @@ func (m FeesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 		return m, m.ageTick()
 
+	case FeeHistogramMsg:
+		m.histogramLoaded = true
+		m.histogramErr = msg.Err
+		if msg.Err == nil {
+			m.histogram = msg.Bins
+		}
+		return m, nil
+
 	case spinner.TickMsg:
 		if !m.refreshing {
 			return m, nil
@@ -140,7 +168,8 @@ func (m FeesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "r", "R":
 			m.refreshing = true
 			m.err = nil
-			return m, tea.Batch(m.spinner.Tick, fetchFees(m.walletManager))
+			m.histogramErr = nil
+			return m, tea.Batch(m.spinner.Tick, fetchFees(m.walletManager), fetchFeeHistogram(m.walletManager))
 		}
 	}
 	return m, nil
