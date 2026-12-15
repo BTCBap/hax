@@ -239,6 +239,7 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 		m.cursor = 1 // Medium
 		m.feeLevel = FeeLevelMedium
 		m.step = SendStepFee
+		m.resolveFeeSource()
 		m.updateFeeEstimate()
 		return true, nil
 
@@ -299,6 +300,7 @@ func (m *SendModel) handleRecipientList(msg tea.KeyPressMsg) (screenModel, tea.C
 			m.cursor = 1 // Medium
 			m.feeLevel = FeeLevelMedium
 			m.step = SendStepFee
+			m.resolveFeeSource()
 			m.updateFeeEstimate()
 			return m, nil
 		}
@@ -437,6 +439,7 @@ func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.C
 		m.cursor = 1 // Default to Medium (index 1: High, Medium, Low)
 		m.feeLevel = FeeLevelMedium
 		m.step = SendStepFee
+		m.resolveFeeSource()
 		// Update fee estimate with newly selected UTXOs
 		m.updateFeeEstimate()
 		return m, nil
@@ -1039,6 +1042,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		m.scrollOffset = 0
 		m.step = SendStepFee
 		m.cursor = cursorFromFeeLevel(m.feeLevel)
+		m.resolveFeeSource()
 	case "up", "down", "pgup", "pgdown":
 		m.syncScrollViewport()
 		m.scrollViewport, _ = m.scrollViewport.Update(msg)

@@ -1066,3 +1066,64 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 		t.Fatalf("explorer off status missing:\n%s", stripANSI(statusView))
 	}
 }
+
+// The fee source line is reserved in every fee step state, so switching
+// between loading, loaded, error, and custom keeps the same line count.
+func TestSendFeeSourceLayoutStable(t *testing.T) {
+	cm := writeSendFeeConfig(t, electrumSendConfig("electrum.example.com"))
+	base := enterSendFeeStep(t, cm)
+
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			loaded := base
+			loaded.width, loaded.height = size.w, size.h
+			updated, _ := loaded.Update(FeeEstimatesMsg{Estimates: testFeeEstimates()})
+			loaded = asSendModel(t, updated)
+			loaded.feeUpdatedAt = time.Now().Add(-12 * time.Second)
+
+			loading := loaded
+			loading.feeEstimates = nil
+			loading.feeUpdatedAt = time.Time{}
+			loading.err = nil
+
+			errored := loading
+			errored.err = fmt.Errorf("fee estimates unavailable: connection refused")
+
+			custom := loaded
+			custom.feeLevel = FeeLevelCustom
+			custom.customFeeRate = 5
+
+			states := []struct {
+				name string
+				m    SendModel
+			}{
+				{"loading", loading},
+				{"loaded", loaded},
+				{"error", errored},
+				{"custom", custom},
+			}
+
+			var wantLines int
+			for i, state := range states {
+				feeView := state.m.viewFeeSelection()
+				assertFits(t, feeView, size.w)
+				lines := requireLineCount(t, feeView)
+				if i == 0 {
+					wantLines = lines
+				} else if lines != wantLines {
+					t.Fatalf("%s fee view has %d lines, want %d", state.name, lines, wantLines)
+				}
+				if !strings.Contains(stripANSI(feeView), "Estimates from electrum.example.com") {
+					t.Fatalf("%s fee view is missing its source line", state.name)
+				}
+				assertFits(t, state.m.View(), size.w)
+			}
+			if loadingLines, loadedLines := requireLineCount(t, loading.View()), requireLineCount(t, loaded.View()); loadingLines != loadedLines {
+				t.Fatalf("loading view has %d lines, loaded has %d", loadingLines, loadedLines)
+			}
+		})
+	}
+}
