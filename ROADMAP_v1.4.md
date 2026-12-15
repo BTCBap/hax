@@ -222,7 +222,7 @@ Each item lists **what**, **why**, effort, priority, and a source tag where the 
 
 | Item | What | Why | Effort | Priority | Tag |
 |---|---|---|---|---|---|
-| First-class descriptor import | **Partial.** Move single-sig descriptor import out of the multisig flow (`wallet_setup_multisig.go:791`) into a clear "Watch-only or descriptor" path with review and network validation. | Descriptor import is the standard way to watch a hardware or external wallet. | S | P1 | Inspired by Sparrow |
+| First-class descriptor import | **Done.** Move single-sig descriptor import out of the multisig flow (`wallet_setup_multisig.go:791`) into a clear "Watch-only or descriptor" path with review and network validation. | Descriptor import is the standard way to watch a hardware or external wallet. | S | P1 | Inspired by Sparrow |
 | Export all account descriptors | **Partial.** Offer a descriptor bundle for every account, plus the multisig descriptor when applicable. | Users with multiple accounts currently export one at a time, and the selected account is ignored. | S | P1 | Inspired by Sparrow |
 | Generic descriptor parser | **Done.** Parse arbitrary `pkh`, `wpkh`, `sh`, `wsh`, `tr`, multipath, and key-origin expressions into a shared AST (`descriptor.go:526`). | Unlocks complete imports, clearer errors, and a path to miniscript and BIP388. | M | P1 | Inspired by Sparrow |
 | BIP329 import summary | **Partial.** Show imported, updated, skipped, and unknown records before saving, with a dry-run option. | Imports touch labels and frozen state; users should see the effect first. | S | P1 | Inspired by Sparrow |
