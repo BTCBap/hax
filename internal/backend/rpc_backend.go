@@ -9,6 +9,8 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,6 +61,9 @@ const defaultRPCPollInterval = 15 * time.Second
 // maxRPCResponseSize bounds a Bitcoin Core JSON-RPC response.
 const maxRPCResponseSize = 32 << 20
 
+// maxCookieFileSize bounds Bitcoin Core's .cookie file.
+const maxCookieFileSize = 1024
+
 // rpcRequest is a JSON-RPC 2.0 request
 type rpcRequest struct {
 	JSONRPC string      `json:"jsonrpc"`
@@ -100,8 +105,76 @@ func NewRPCBackend(config *BackendConfig) (*RPCBackend, error) {
 	}, nil
 }
 
+// readCookieFile reads a Bitcoin Core .cookie file, which contains
+// "user:password" on one line. Errors never include the file contents.
+func readCookieFile(path string) (string, string, error) {
+	fail := func(err error) (string, string, error) {
+		return "", "", fmt.Errorf("can't read Bitcoin Core cookie file %s: %w", path, err)
+	}
+
+	resolved := path
+	if strings.HasPrefix(path, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fail(err)
+		}
+		resolved = filepath.Join(home, path[2:])
+	}
+	resolved = filepath.Clean(resolved)
+
+	f, err := os.Open(resolved) //nolint:gosec // G304: path is the user's cookie_file setting
+	if err != nil {
+		return fail(err)
+	}
+	defer func() { _ = f.Close() }()
+
+	info, err := f.Stat()
+	if err != nil {
+		return fail(err)
+	}
+	if info.Size() > maxCookieFileSize {
+		return fail(fmt.Errorf("file is larger than 1 KiB"))
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxCookieFileSize+1))
+	if err != nil {
+		return fail(err)
+	}
+	if len(data) > maxCookieFileSize {
+		return fail(fmt.Errorf("file is larger than 1 KiB"))
+	}
+
+	content := strings.TrimSpace(string(data))
+	if content == "" {
+		return fail(fmt.Errorf("file is empty"))
+	}
+	user, pass, ok := strings.Cut(content, ":")
+	if !ok {
+		return fail(fmt.Errorf("invalid format, expected user:password"))
+	}
+	user = strings.TrimSpace(user)
+	pass = strings.TrimSpace(pass)
+	if user == "" {
+		return fail(fmt.Errorf("empty username"))
+	}
+	if pass == "" {
+		return fail(fmt.Errorf("empty password"))
+	}
+	return user, pass, nil
+}
+
+func (b *RPCBackend) rpcCredentials() (string, string, error) {
+	if b.config.RPC.CookieFile != "" {
+		return readCookieFile(b.config.RPC.CookieFile)
+	}
+	return b.config.RPC.Username, b.config.RPC.Password, nil
+}
+
 // callRPC sends a JSON-RPC request to the Bitcoin Core node and returns the result.
 func (b *RPCBackend) callRPC(method string, params interface{}) (json.RawMessage, error) {
+	return b.callRPCAttempt(method, params, true)
+}
+
+func (b *RPCBackend) callRPCAttempt(method string, params interface{}, refreshCookie bool) (json.RawMessage, error) {
 	b.mu.RLock()
 	client := b.client
 	baseURL := b.baseURL
@@ -128,12 +201,17 @@ func (b *RPCBackend) callRPC(method string, params interface{}) (json.RawMessage
 		return nil, fmt.Errorf("failed to marshal request: %w", err)
 	}
 
+	user, pass, err := b.rpcCredentials()
+	if err != nil {
+		return nil, err
+	}
+
 	httpReq, err := http.NewRequest("POST", baseURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.SetBasicAuth(b.config.RPC.Username, b.config.RPC.Password)
+	httpReq.SetBasicAuth(user, pass)
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
@@ -155,6 +233,12 @@ func (b *RPCBackend) callRPC(method string, params interface{}) (json.RawMessage
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized {
+		if refreshCookie && b.config.RPC.CookieFile != "" {
+			return b.callRPCAttempt(method, params, false)
+		}
+		if b.config.RPC.CookieFile != "" {
+			return nil, fmt.Errorf("authentication failed: check RPC cookie file")
+		}
 		return nil, fmt.Errorf("authentication failed: check RPC username and password")
 	}
 	if resp.StatusCode == http.StatusForbidden {
@@ -711,53 +795,7 @@ func (b *RPCBackend) parseVerboseTransaction(data json.RawMessage) (*api.Transac
 // populateInputValuesAndFee fetches previous transactions to populate input values and calculate fee.
 // Only needed when Core doesn't provide fee/prevout (versions before 25.0).
 func (b *RPCBackend) populateInputValuesAndFee(tx *api.Transaction) {
-	if len(tx.Vin) == 0 {
-		return
-	}
-	// Skip coinbase
-	if tx.Vin[0].TxID == "0000000000000000000000000000000000000000000000000000000000000000" {
-		return
-	}
-
-	var totalInput api.Satoshi
-	var totalOutput api.Satoshi
-	txCache := make(map[string]*api.Transaction)
-
-	for i := range tx.Vin {
-		vin := &tx.Vin[i]
-		if vin.Prevout != nil {
-			totalInput += vin.Prevout.Value
-			continue
-		}
-
-		prevTx, ok := txCache[vin.TxID]
-		if !ok {
-			var err error
-			prevTx, err = b.GetTransaction(vin.TxID)
-			if err != nil {
-				continue
-			}
-			txCache[vin.TxID] = prevTx
-		}
-
-		if int(vin.Vout) < len(prevTx.Vout) {
-			prevOut := &prevTx.Vout[vin.Vout]
-			vin.Prevout = &api.Vout{
-				ScriptpubkeyType:    prevOut.ScriptpubkeyType,
-				ScriptpubkeyAddress: prevOut.ScriptpubkeyAddress,
-				Value:               prevOut.Value,
-			}
-			totalInput += prevOut.Value
-		}
-	}
-
-	for _, vout := range tx.Vout {
-		totalOutput += vout.Value
-	}
-
-	if totalInput > 0 && tx.Fee == 0 {
-		tx.Fee = totalInput - totalOutput
-	}
+	populatePrevoutsAndFee(tx, b.GetTransaction, prevoutOptions{skipExistingPrevout: true})
 }
 
 // getBlockHeight returns the height for a given block hash

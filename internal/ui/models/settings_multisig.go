@@ -25,7 +25,7 @@ func (m SettingsModel) viewCosignerList() string {
 	cosigners := m.walletManager.GetCosigners()
 
 	labelStyle := styles.DimText.Width(14)
-	valueStyle := lipgloss.NewStyle().Foreground(styles.PastelOrange)
+	valueStyle := styles.AccentTextStyle
 
 	for i, cs := range cosigners {
 		// Status indicator and text
@@ -36,11 +36,11 @@ func (m SettingsModel) viewCosignerList() string {
 		case cs.IsMine && cs.Mnemonic != "":
 			statusIcon = "🟢"
 			statusText = "Local (can sign)"
-			statusStyle = lipgloss.NewStyle().Foreground(styles.PastelGreen)
+			statusStyle = styles.CosignerSignedStyle
 		case cs.DeviceType == "coldcard" || cs.DeviceType == "trezor" || cs.DeviceType == "ledger":
 			statusIcon = "🔷"
 			statusText = fmt.Sprintf("Hardware (%s)", cs.DeviceType)
-			statusStyle = lipgloss.NewStyle().Foreground(styles.ElectricBlue)
+			statusStyle = styles.InfoTextStyle
 		default:
 			statusIcon = "⚪"
 			statusText = "External (watch-only)"
@@ -78,8 +78,8 @@ func (m SettingsModel) viewCosignerList() string {
 		}
 
 		// Build the row like Sparrow's keystore view
-		row := fmt.Sprintf("  %s  %s\n", statusIcon, lipgloss.NewStyle().Bold(true).Render(name))
-		row += fmt.Sprintf("      %s %s\n", labelStyle.Render("Fingerprint:"), lipgloss.NewStyle().Foreground(styles.NeonPurple).Render(fingerprint))
+		row := fmt.Sprintf("  %s  %s\n", statusIcon, styles.BoldStyle.Render(name))
+		row += fmt.Sprintf("      %s %s\n", labelStyle.Render("Fingerprint:"), styles.FingerprintStyle.Render(fingerprint))
 		row += fmt.Sprintf("      %s %s\n", labelStyle.Render("Derivation:"), styles.DimText.Render(derivation))
 		row += fmt.Sprintf("      %s %s\n", labelStyle.Render("xpub:"), valueStyle.Render(xpubDisplay))
 		row += fmt.Sprintf("      %s %s", labelStyle.Render("Status:"), statusStyle.Render(statusText))
@@ -98,9 +98,7 @@ func (m SettingsModel) viewCosignerList() string {
 	summaryText := fmt.Sprintf("Signing: %d local, %d hardware, %d external",
 		localCount, hardware, external)
 	if localCount >= config.M {
-		summaryText += " • " + lipgloss.NewStyle().
-			Foreground(styles.PastelGreen).
-			Render("Can sign locally!")
+		summaryText += " • " + styles.CosignerSignedStyle.Render("Can sign locally!")
 	}
 	summary := styles.DimText.Render(summaryText)
 
@@ -110,10 +108,7 @@ func (m SettingsModel) viewCosignerList() string {
 		statusMsg = styles.CopyStatusStyle.Render("✓ " + m.cosignerImportSuccess)
 	}
 	if m.cosignerImportError != "" {
-		statusMsg = lipgloss.NewStyle().
-			Foreground(styles.PastelPink).
-			Bold(true).
-			Render("⚠ " + m.cosignerImportError)
+		statusMsg = styles.DangerTextStyle.Render("⚠ " + m.cosignerImportError)
 	}
 
 	help := styles.RenderHelp(
@@ -150,10 +145,10 @@ func (m SettingsModel) viewCosignerEdit() string {
 	if len(xpubDisplay) > 50 {
 		xpubDisplay = xpubDisplay[:25] + "..." + xpubDisplay[len(xpubDisplay)-22:]
 	}
-	xpubInfo := styles.DimText.Render("xpub: ") + lipgloss.NewStyle().Foreground(styles.PastelOrange).Render(xpubDisplay)
+	xpubInfo := styles.DimText.Render("xpub: ") + styles.AccentTextStyle.Render(xpubDisplay)
 
 	// Input fields
-	labelStyle := lipgloss.NewStyle().Width(14).Foreground(styles.ElectricBlue)
+	labelStyle := styles.CosignerFieldLabelStyle
 
 	nameField := labelStyle.Render("Name:") + " " + m.cosignerNameInput.View()
 	fpField := labelStyle.Render("Fingerprint:") + " " + m.cosignerFingerprintInput.View()
@@ -177,10 +172,7 @@ func (m SettingsModel) viewCosignerEdit() string {
 	// Error message
 	errorMsg := ""
 	if m.cosignerImportError != "" {
-		errorMsg = lipgloss.NewStyle().
-			Foreground(styles.PastelPink).
-			Bold(true).
-			Render("⚠ " + m.cosignerImportError)
+		errorMsg = styles.DangerTextStyle.Render("⚠ " + m.cosignerImportError)
 	}
 
 	help := styles.RenderHelp(
@@ -241,10 +233,7 @@ func (m SettingsModel) viewCosignerSeedInput() string {
 	// Error message
 	errorMsg := ""
 	if m.cosignerImportError != "" {
-		errorMsg = lipgloss.NewStyle().
-			Foreground(styles.PastelPink).
-			Bold(true).
-			Render("⚠ " + m.cosignerImportError)
+		errorMsg = styles.DangerTextStyle.Render("⚠ " + m.cosignerImportError)
 	}
 
 	help := styles.RenderHelp(
@@ -304,10 +293,7 @@ func (m SettingsModel) viewSingleSigSeedInput() string {
 	// Error message
 	errorMsg := ""
 	if m.singleSigImportError != "" {
-		errorMsg = lipgloss.NewStyle().
-			Foreground(styles.PastelPink).
-			Bold(true).
-			Render("⚠ " + m.singleSigImportError)
+		errorMsg = styles.DangerTextStyle.Render("⚠ " + m.singleSigImportError)
 	}
 
 	help := styles.RenderHelp(

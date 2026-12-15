@@ -80,6 +80,7 @@ type MockWalletManager struct {
 	GetUTXOsFn              func(uint32) ([]api.UTXO, error)
 	GetCachedFeeEstimatesFn func() (*api.FeeEstimates, bool)
 	GetFeeEstimatesFn       func() (*api.FeeEstimates, error)
+	FeeHistogramFn          func() ([]backend.FeeHistogramBin, error)
 	GetTotalBalanceChangeFn func() (api.Satoshi, error)
 	IsSyncingFn             func() bool
 
@@ -110,7 +111,8 @@ type MockWalletManager struct {
 
 	// Labels
 	// Frozen holds "txid:vout" of frozen coins.
-	Frozen map[string]bool
+	Frozen          map[string]bool
+	SetUTXOFrozenFn func(txid string, vout uint32, frozen bool) error
 
 	GetTransactionLabelFn func(string) string
 	SetTransactionLabelFn func(string, string) error
@@ -526,6 +528,13 @@ func (m *MockWalletManager) GetFeeEstimates() (*api.FeeEstimates, error) {
 	return nil, nil
 }
 
+func (m *MockWalletManager) FeeHistogram() ([]backend.FeeHistogramBin, error) {
+	if m.FeeHistogramFn != nil {
+		return m.FeeHistogramFn()
+	}
+	return nil, nil
+}
+
 func (m *MockWalletManager) GetTotalBalanceChange() (api.Satoshi, error) {
 	if m.GetTotalBalanceChangeFn != nil {
 		return m.GetTotalBalanceChangeFn()
@@ -684,6 +693,11 @@ func (m *MockWalletManager) IsUTXOFrozen(txid string, vout uint32) bool {
 }
 
 func (m *MockWalletManager) SetUTXOFrozen(txid string, vout uint32, frozen bool) error {
+	if m.SetUTXOFrozenFn != nil {
+		if err := m.SetUTXOFrozenFn(txid, vout, frozen); err != nil {
+			return err
+		}
+	}
 	if m.Frozen == nil {
 		m.Frozen = map[string]bool{}
 	}
