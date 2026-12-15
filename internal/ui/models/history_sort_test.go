@@ -361,8 +361,6 @@ func assertTieOrderStable(t *testing.T, input, sorted []api.Transaction, column 
 }
 
 func TestHistorySortTieOrderIsStable(t *testing.T) {
-	t.Skip("enabled in the implementation commit")
-
 	mock := NewMockWalletManager()
 	m := NewTransactionHistoryModel(mock)
 	ours := map[string]bool{"our_a": true, "our_b": true, "our_change": true}
