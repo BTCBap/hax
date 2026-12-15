@@ -131,12 +131,16 @@ type TransactionsMsg struct {
 	Transactions []api.Transaction
 	Err          error
 	BlockHeight  int64 // Current chain tip for confirmation calculation
+	// Session is the wallet session that requested the transactions.
+	Session int
 }
 
 // SpeedUpFeeEstimatesMsg carries fee estimates for the inline speed-up tray.
 type SpeedUpFeeEstimatesMsg struct {
 	Estimates *api.FeeEstimates
 	Err       error
+	// Session is the wallet session that requested the estimate.
+	Session int
 }
 
 // speedUpTrayState is the inline speed-up panel opened from a pending row.
@@ -240,6 +244,7 @@ func (m TransactionHistoryModel) Init() tea.Cmd {
 }
 
 func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		state := m.walletManager.GetState()
 		blockHeight := state.BlockHeight
@@ -249,6 +254,7 @@ func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
 				Transactions: cached,
 				Err:          nil,
 				BlockHeight:  blockHeight,
+				Session:      session,
 			}
 		}
 
@@ -257,6 +263,7 @@ func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
 			Transactions: txs,
 			Err:          err,
 			BlockHeight:  blockHeight,
+			Session:      session,
 		}
 	}
 }
@@ -1352,12 +1359,13 @@ func (m *TransactionHistoryModel) buildSpeedUpTray(estimates *api.FeeEstimates) 
 
 func (m TransactionHistoryModel) fetchSpeedUpFeeEstimates() tea.Cmd {
 	walletManager := m.walletManager
+	session := walletSessionOf(walletManager)
 	return func() tea.Msg {
 		if walletManager == nil {
-			return SpeedUpFeeEstimatesMsg{}
+			return SpeedUpFeeEstimatesMsg{Session: session}
 		}
 		estimates, err := walletManager.GetFeeEstimates()
-		return SpeedUpFeeEstimatesMsg{Estimates: estimates, Err: err}
+		return SpeedUpFeeEstimatesMsg{Estimates: estimates, Err: err, Session: session}
 	}
 }
 

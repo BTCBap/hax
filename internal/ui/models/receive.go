@@ -64,12 +64,16 @@ type AddressGeneratedMsg struct {
 	// NextUnused marks the result of loadAddresses, whose index is the
 	// wallet's next unused receive index.
 	NextUnused bool
+	// Session is the wallet session that produced the address.
+	Session int
 }
 
 // HWIVerifyMsg carries the result of hardware wallet address verification.
 type HWIVerifyMsg struct {
 	Err     error
 	Attempt uint64
+	// Session is the wallet session that started verification.
+	Session int
 }
 
 // CopiedTimerMsg is sent on each timer tick
@@ -107,6 +111,7 @@ func (m ReceiveModel) animateTick() tea.Cmd {
 }
 
 func (m ReceiveModel) loadAddresses() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		m.walletManager.VerifyReceiveAddressCache(0)
 
@@ -118,6 +123,7 @@ func (m ReceiveModel) loadAddresses() tea.Cmd {
 				Index:   0,
 				Balance: 0,
 				Err:     fmt.Errorf("failed to get receive address: %w", err),
+				Session: session,
 			}
 		}
 
@@ -128,11 +134,13 @@ func (m ReceiveModel) loadAddresses() tea.Cmd {
 			Balance:    0, // Unused addresses have 0 balance by definition
 			Err:        nil,
 			NextUnused: true,
+			Session:    session,
 		}
 	}
 }
 
 func (m ReceiveModel) loadAddressByIndex(index uint32) tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		addr, path, err := m.walletManager.GetAddressByIndex(0, index)
 		if err != nil {
@@ -142,6 +150,7 @@ func (m ReceiveModel) loadAddressByIndex(index uint32) tea.Cmd {
 				Index:   index,
 				Balance: 0,
 				Err:     fmt.Errorf("failed to get address: %w", err),
+				Session: session,
 			}
 		}
 
@@ -153,6 +162,7 @@ func (m ReceiveModel) loadAddressByIndex(index uint32) tea.Cmd {
 			Index:   index,
 			Balance: balance,
 			Err:     nil,
+			Session: session,
 		}
 	}
 }
@@ -172,13 +182,14 @@ func (m ReceiveModel) isAddressUsed(address string, index uint32) bool {
 
 func (m ReceiveModel) verifyAddressOnDevice() tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	addr := m.selectedAddress
 	path := m.derivationPath
 	attempt := m.verify.Attempt()
 
 	return func() tea.Msg {
 		err := walletMgr.DisplayAddressOnDevice(addr, path)
-		return HWIVerifyMsg{Err: err, Attempt: attempt}
+		return HWIVerifyMsg{Err: err, Attempt: attempt, Session: session}
 	}
 }
 

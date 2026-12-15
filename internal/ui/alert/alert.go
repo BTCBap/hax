@@ -156,6 +156,12 @@ func (m AlertModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+// Clear removes any active alert so notifications from a locked wallet do not
+// stay visible after a wallet switch.
+func (m *AlertModel) Clear() {
+	m.activeAlert = nil
+}
+
 // View returns empty string (use Render instead)
 func (m AlertModel) View() tea.View {
 	return tea.NewView("")

@@ -708,6 +708,9 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			// Export descriptors, xpubs and labels without private keys.
 			m.openBackupExport()
 			return m, nil
+		case "L":
+			// Lock this wallet and return to wallet selection.
+			return m, func() tea.Msg { return SwitchWalletMsg{} }
 		case "u", "U":
 			// Cycle display unit: BTC <-> Bitcoin (BIP-177)
 			switch m.displayUnit {

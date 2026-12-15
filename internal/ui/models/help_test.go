@@ -130,6 +130,7 @@ func TestHelpRenderContent_HasKeyShortcuts(t *testing.T) {
 		"UTXOs",
 		"Settings",
 		"Sign & Broadcast",
+		"Switch wallet",
 	}
 	for _, s := range shortcuts {
 		if !strings.Contains(content, s) {

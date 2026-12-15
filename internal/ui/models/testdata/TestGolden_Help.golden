@@ -16,6 +16,7 @@ Help  0%
 │      q           Back on many screens; some dialogs use esc only; quit from dashboard            │
 │      ?           Open help from dashboard / close help                                           │
 │      ctrl+c      Quit application                                                                │
+│      L           Switch wallet (lock and choose another wallet)                                  │
 │                                                                                                  │
 │    Dashboard                                                                                     │
 │      ↑/↓         Navigate menu                                                                   │
@@ -33,7 +34,6 @@ Help  0%
 │    Receive                                                                                       │
 │      esc/q       Back                                                                            │
 │      c           Copy address to clipboard                                                       │
-│      ←/→         Previous / next address                                                         │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ↑/↓ scroll • esc back

@@ -157,6 +157,12 @@ func (c *prevTxCache) get(txid string) *wire.MsgTx {
 	return c.txs[txid]
 }
 
+func (c *prevTxCache) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.txs = nil
+}
+
 func (c *prevTxCache) put(txid string, tx *wire.MsgTx) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

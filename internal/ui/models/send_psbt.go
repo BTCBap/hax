@@ -45,6 +45,7 @@ func (m SendModel) exportPSBT() tea.Cmd {
 
 	// Capture values needed for the closure
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 
 	return func() tea.Msg {
 		// Create the PSBT
@@ -55,7 +56,7 @@ func (m SendModel) exportPSBT() tea.Cmd {
 			selectedUTXOs, // User-selected UTXOs (coin control)
 		)
 		if err != nil {
-			return PSBTExportMsg{Err: fmt.Errorf("failed to create PSBT: %w", err)}
+			return PSBTExportMsg{Err: fmt.Errorf("failed to create PSBT: %w", err), Session: session}
 		}
 
 		// Determine signature requirements (but don't sign yet - user must explicitly sign)
@@ -73,7 +74,7 @@ func (m SendModel) exportPSBT() tea.Cmd {
 		// Export to base64
 		base64Data, err := walletMgr.ExportPSBTBase64(psbtResult)
 		if err != nil {
-			return PSBTExportMsg{Err: fmt.Errorf("failed to export PSBT: %w", err)}
+			return PSBTExportMsg{Err: fmt.Errorf("failed to export PSBT: %w", err), Session: session}
 		}
 
 		return PSBTExportMsg{
@@ -82,6 +83,7 @@ func (m SendModel) exportPSBT() tea.Cmd {
 			SigsTotal: sigsTotal,
 			Result:    psbtResult,
 			Err:       nil,
+			Session:   session,
 		}
 	}
 }
@@ -90,10 +92,11 @@ func (m SendModel) exportPSBT() tea.Cmd {
 func (m SendModel) exportCurrentPSBT() tea.Cmd {
 	psbtResult := m.psbtResult
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 
 	return func() tea.Msg {
 		if psbtResult == nil {
-			return PSBTExportMsg{Err: fmt.Errorf("no previewed PSBT available")}
+			return PSBTExportMsg{Err: fmt.Errorf("no previewed PSBT available"), Session: session}
 		}
 
 		var sigsTotal int
@@ -108,7 +111,7 @@ func (m SendModel) exportCurrentPSBT() tea.Cmd {
 
 		base64Data, err := walletMgr.ExportPSBTBase64(psbtResult)
 		if err != nil {
-			return PSBTExportMsg{Err: fmt.Errorf("failed to export PSBT: %w", err)}
+			return PSBTExportMsg{Err: fmt.Errorf("failed to export PSBT: %w", err), Session: session}
 		}
 
 		return PSBTExportMsg{
@@ -117,6 +120,7 @@ func (m SendModel) exportCurrentPSBT() tea.Cmd {
 			SigsTotal: sigsTotal,
 			Result:    psbtResult,
 			Err:       nil,
+			Session:   session,
 		}
 	}
 }
@@ -204,34 +208,36 @@ func validatePSBTFilePath(path string, forExport bool) error {
 func (m SendModel) savePSBTToFile(path string) tea.Cmd {
 	// Capture values for closure
 	psbtBase64 := m.psbtBase64
+	session := walletSessionOf(m.walletManager)
 
 	return func() tea.Msg {
 		// Expand and validate path
 		expandedPath, err := expandPath(path)
 		if err != nil {
-			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("invalid path: %w", err)}
+			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("invalid path: %w", err), Session: session}
 		}
 
 		if err := validatePSBTFilePath(expandedPath, true); err != nil {
-			return PSBTFileMsg{Operation: "export", Err: err}
+			return PSBTFileMsg{Operation: "export", Err: err, Session: session}
 		}
 
 		// Decode base64 to binary - PSBT files are raw binary, not base64
 		psbtBinary, err := base64.StdEncoding.DecodeString(psbtBase64)
 		if err != nil {
-			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("failed to decode PSBT: %w", err)}
+			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("failed to decode PSBT: %w", err), Session: session}
 		}
 
 		// Write PSBT binary to file with restricted permissions
 		// 0600 = owner read/write only (secure for sensitive data)
 		if err := fsutil.WriteFileAtomic(expandedPath, psbtBinary, 0o600); err != nil {
-			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("failed to write file: %w", err)}
+			return PSBTFileMsg{Operation: "export", Err: fmt.Errorf("failed to write file: %w", err), Session: session}
 		}
 
 		return PSBTFileMsg{
 			Operation: "export",
 			FilePath:  expandedPath,
 			Err:       nil,
+			Session:   session,
 		}
 	}
 }
@@ -240,22 +246,23 @@ func (m SendModel) savePSBTToFile(path string) tea.Cmd {
 func (m SendModel) loadPSBTFromFile(path string) tea.Cmd {
 	// Capture wallet manager for closure
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 
 	return func() tea.Msg {
 		// Expand and validate path
 		expandedPath, err := expandPath(path)
 		if err != nil {
-			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid path: %w", err)}
+			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid path: %w", err), Session: session}
 		}
 
 		if err := validatePSBTFilePath(expandedPath, false); err != nil {
-			return PSBTFileMsg{Operation: "import", Err: err}
+			return PSBTFileMsg{Operation: "import", Err: err, Session: session}
 		}
 
 		// Read file contents
 		data, err := os.ReadFile(expandedPath) // #nosec G304 -- the user chose this PSBT file to import
 		if err != nil {
-			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("failed to read file: %w", err)}
+			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("failed to read file: %w", err), Session: session}
 		}
 
 		// Determine if file is binary PSBT or base64-encoded
@@ -272,7 +279,7 @@ func (m SendModel) loadPSBTFromFile(path string) tea.Cmd {
 		// Validate it's a valid PSBT by trying to parse it
 		psbtResult, err := walletMgr.ImportPSBTFromBase64(psbtBase64)
 		if err != nil {
-			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid PSBT format: %w", err)}
+			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid PSBT format: %w", err), Session: session}
 		}
 
 		// Count signatures in the imported PSBT
@@ -285,6 +292,7 @@ func (m SendModel) loadPSBTFromFile(path string) tea.Cmd {
 			Result:    psbtResult,
 			SigsAdded: sigsAdded,
 			Err:       nil,
+			Session:   session,
 		}
 	}
 }
@@ -426,8 +434,9 @@ func (m *SendModel) handleFileBrowser(msg tea.KeyPressMsg) (screenModel, tea.Cmd
 
 // qrFrameTickCmd returns a tea.Cmd that advances the animated QR frame after a delay.
 func (m SendModel) qrFrameTickCmd() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return tea.Tick(250*time.Millisecond, func(t time.Time) tea.Msg {
-		return QRFrameTickMsg{}
+		return QRFrameTickMsg{Session: session}
 	})
 }
 
