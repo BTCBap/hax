@@ -783,6 +783,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.showCopied = true
 			m.copiedTime = time.Now()
 			m.lastAction = "imported"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "esc":
 			m.showURInput = false
@@ -909,6 +910,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.showCopied = true
 			m.copiedTime = time.Now()
 			m.lastAction = "signed"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "b", "B":
 			// Broadcast (only if fully signed)

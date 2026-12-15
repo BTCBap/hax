@@ -511,6 +511,103 @@ func (m SendModel) psbtExportHeader() (header, statusText string, statusStyle li
 	return title + "\n" + subtitle, statusText, statusStyle
 }
 
+// cosignerSigningLines renders one fixed line per cosigner plus a final
+// next-action line. Single-sig wallets get no lines. The status is read from
+// the current PSBT every render, so it updates after signing and import events.
+func (m SendModel) cosignerSigningLines() []string {
+	if m.walletManager == nil || !m.walletManager.IsMultisig() {
+		return nil
+	}
+
+	var statuses []wallet.CosignerSigningStatus
+	if m.psbtResult != nil {
+		statuses = m.walletManager.GetCosignerSigningStatus(m.psbtResult)
+	}
+	if len(statuses) == 0 {
+		if cfg := m.walletManager.GetMultisigConfig(); cfg != nil {
+			for _, cs := range cfg.Cosigners {
+				statuses = append(statuses, wallet.CosignerSigningStatus{
+					Name:        cs.Name,
+					Fingerprint: cs.Fingerprint,
+					CanSign:     cs.IsMine && cs.Mnemonic != "",
+				})
+			}
+		}
+	}
+	if len(statuses) == 0 {
+		return nil
+	}
+
+	// InfoBoxStyle adds a 2-cell border and 2 cells of padding on each side.
+	maxWidth := 80
+	if m.width > 0 && m.width < maxWidth {
+		maxWidth = m.width
+	}
+	contentWidth := maxWidth - 6
+	if contentWidth < 20 {
+		contentWidth = 20
+	}
+
+	lines := make([]string, 0, len(statuses)+1)
+	signed := 0
+	nextName := ""
+	for _, cs := range statuses {
+		name := strings.TrimSpace(cs.Name)
+		if name == "" {
+			name = "Cosigner"
+		}
+		fp := cs.Fingerprint
+		if len(fp) > 8 {
+			fp = fp[:8]
+		}
+		if fp == "" || fp == "00000000" {
+			fp = "unknown"
+		}
+
+		icon := "○"
+		style := styles.DimText
+		if cs.HasSigned {
+			signed++
+			icon = "✓"
+			style = styles.SuccessText
+		}
+		nameWidth := contentWidth - lipgloss.Width(icon) - 2 - lipgloss.Width(fp)
+		if nameWidth < 1 {
+			nameWidth = 1
+		}
+		name = truncateDisplay(name, nameWidth)
+		lines = append(lines, style.Render(icon+" "+name+" "+fp))
+		if !cs.HasSigned && nextName == "" {
+			nextName = name
+		}
+	}
+
+	required := m.psbtSigsTotal
+	if required <= 0 {
+		if cfg := m.walletManager.GetMultisigConfig(); cfg != nil {
+			required = cfg.M
+		}
+	}
+	ready := required > 0 && (m.psbtSigsAdded >= required || signed >= required)
+	if ready {
+		lines = append(lines, styles.SuccessText.Render("Ready to broadcast"))
+		return lines
+	}
+
+	if nextName == "" {
+		nextName = "another cosigner"
+	}
+	const nextPrefix = "Next: "
+	const nextSuffix = " needs to sign"
+	nameWidth := contentWidth - lipgloss.Width(nextPrefix) - lipgloss.Width(nextSuffix)
+	if nameWidth < 1 {
+		nameWidth = 1
+	}
+	nextName = truncateDisplay(nextName, nameWidth)
+	lines = append(lines, styles.HighlightText.Render(nextPrefix+nextName+nextSuffix))
+	return lines
+}
+
 func (m SendModel) buildPSBTExportScrollable() (string, string, string) {
 	// Guard against nil wallet manager in tests or incomplete state.
 	if m.walletManager == nil {
@@ -570,54 +667,10 @@ func (m SendModel) buildPSBTExportScrollable() (string, string, string) {
 		"  " + statusStyle.Render(statusText),
 	}
 
-	// Show cosigner signing status for multisig
-	if m.walletManager.IsMultisig() && m.psbtResult != nil {
-		cosignerStatus := m.walletManager.GetCosignerSigningStatus(m.psbtResult)
-		if len(cosignerStatus) > 0 {
-			infoRows = append(infoRows, "")
-			infoRows = append(infoRows, styles.HighlightText.Render("Cosigners:"))
-			for _, cs := range cosignerStatus {
-				name := cs.Name
-				if name == "" {
-					name = "Cosigner"
-				}
-				// Truncate fingerprint for display
-				fp := cs.Fingerprint
-				if len(fp) > 8 {
-					fp = fp[:8]
-				}
-				if fp == "" || fp == "00000000" {
-					fp = "unknown"
-				}
-
-				var statusIcon string
-				var statusColor lipgloss.Style
-				if cs.HasSigned {
-					statusIcon = "✓"
-					statusColor = styles.CosignerSignedStyle
-				} else if cs.CanSign {
-					statusIcon = "○"
-					statusColor = styles.CosignerPendingStyle
-				} else {
-					statusIcon = "·"
-					statusColor = styles.DimText
-				}
-
-				line := fmt.Sprintf("  %s %s [%s]",
-					statusColor.Render(statusIcon),
-					name,
-					styles.DimText.Render(fp))
-				if cs.HasSigned {
-					line += statusColor.Render(" signed")
-				} else if cs.CanSign {
-					line += statusColor.Render(" can sign")
-				} else {
-					line += styles.DimText.Render(" external")
-				}
-				infoRows = append(infoRows, line)
-			}
-		}
-	}
+	// Show per-cosigner signing progress for multisig. The helper always
+	// returns one line per cosigner plus a next-action line so the box keeps
+	// the same height as signatures arrive.
+	infoRows = append(infoRows, m.cosignerSigningLines()...)
 
 	infoRows = append(infoRows, "")
 	infoRows = append(infoRows, renderRow("Format:", "Base64 (BIP174)"))
@@ -708,6 +761,9 @@ func (m SendModel) buildPSBTExportScrollable() (string, string, string) {
 	items = append(items, styles.HK("esc", "back"))
 
 	help := styles.RenderHelp(items...)
+	if m.walletManager.IsMultisig() {
+		help = styles.RenderHelpWrapped(m.width, items...)
+	}
 
 	// Split into fixed header and scrollable content
 	fixedHeader := header

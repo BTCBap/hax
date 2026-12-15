@@ -43,6 +43,22 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.hwiDevices = hwiDevicesForLayout()
 			return m
 		},
+		"send_psbt_multisig": func(w *MockWalletManager) screenModel {
+			w.IsMultisigFn = func() bool { return true }
+			w.CanSignMultisigLocallyFn = func() bool { return true }
+			w.GetCosignerSigningStatFn = func(*wallet.PSBTResult) []wallet.CosignerSigningStatus {
+				return []wallet.CosignerSigningStatus{
+					{Name: "Alice", Fingerprint: "c6f69ea5", HasSigned: true},
+					{Name: "A very long cosigner name that would run past the right edge if not truncated properly", Fingerprint: "1234abcd"},
+					{Name: "Carol", Fingerprint: "deadbeef"},
+				}
+			}
+			m := NewSendModel(w, 50000, testUTXOs())
+			advanceToPSBTExport(&m)
+			m.psbtSigsAdded = 1
+			m.psbtSigsTotal = 2
+			return m
+		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
 		"history_speedup": func(w *MockWalletManager) screenModel {
@@ -246,5 +262,21 @@ func TestHistory_ColumnsFitTerminal(t *testing.T) {
 	m.width = 120
 	if m.effectiveColumnWidths() != m.columnWidths {
 		t.Fatal("wide terminals should keep the configured widths")
+	}
+}
+
+func TestSendMultisigSigningProgressLayoutStable(t *testing.T) {
+	var wantLines int
+	for signed := 0; signed <= 2; signed++ {
+		m := newMultisigProgressSend(t, signed)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		view := updated.View()
+		assertFits(t, view, 80)
+		lines := requireLineCount(t, view)
+		if signed == 0 {
+			wantLines = lines
+		} else if lines != wantLines {
+			t.Fatalf("%d signatures: %d lines, want %d", signed, lines, wantLines)
+		}
 	}
 }

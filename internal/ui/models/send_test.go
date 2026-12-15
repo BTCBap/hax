@@ -116,6 +116,40 @@ func advanceToPSBTExport(m *SendModel) {
 	}
 }
 
+// newMultisigProgressSend sets up a 2-of-3 PSBT signing view whose mock
+// wallet reports the first "signed" cosigners as signed.
+func newMultisigProgressSend(t *testing.T, signed int) SendModel {
+	t.Helper()
+	statuses := []wallet.CosignerSigningStatus{
+		{Name: "Alice", Fingerprint: "c6f69ea5", HasSigned: signed >= 1, CanSign: true},
+		{Name: "Bob", Fingerprint: "1234abcd", HasSigned: signed >= 2, CanSign: true},
+		{Name: "Carol", Fingerprint: "deadbeef", HasSigned: signed >= 3, CanSign: false},
+	}
+	w := NewMockWalletManager()
+	w.IsMultisigFn = func() bool { return true }
+	w.CanSignMultisigLocallyFn = func() bool { return true }
+	w.GetMultisigConfigFn = func() *wallet.MultisigWalletConfig {
+		return &wallet.MultisigWalletConfig{
+			M: 2,
+			N: 3,
+			Cosigners: []wallet.MultisigCosignerConfig{
+				{Name: "Alice", Fingerprint: "c6f69ea5", IsMine: true},
+				{Name: "Bob", Fingerprint: "1234abcd", IsMine: true},
+				{Name: "Carol", Fingerprint: "deadbeef"},
+			},
+		}
+	}
+	w.GetCosignerSigningStatFn = func(*wallet.PSBTResult) []wallet.CosignerSigningStatus {
+		return statuses
+	}
+	m := NewSendModel(w, 50000, testUTXOs())
+	advanceToPSBTExport(&m)
+	m.psbtSigsAdded = signed
+	m.psbtSigsTotal = 2
+	m.width, m.height = 80, 24
+	return m
+}
+
 // advanceToComplete sets up model at complete step
 func advanceToComplete(m *SendModel) {
 	m.step = SendStepComplete
@@ -3236,5 +3270,45 @@ func TestRenderHWITroubleshootingHints_WithHints(t *testing.T) {
 	}
 	if !strings.Contains(result, "Check USB connection") {
 		t.Error("expected first hint in output")
+	}
+}
+
+func TestSend_MultisigCosignerSigningProgress(t *testing.T) {
+	m := newMultisigProgressSend(t, 1)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	view := stripANSI(updated.View())
+
+	signedLines, unsignedLines := 0, 0
+	for _, line := range strings.Split(view, "\n") {
+		switch {
+		case strings.Contains(line, "✓ "):
+			signedLines++
+		case strings.Contains(line, "○ "):
+			unsignedLines++
+		}
+	}
+	if signedLines != 1 {
+		t.Fatalf("expected 1 signed cosigner line, got %d:\n%s", signedLines, view)
+	}
+	if unsignedLines != 2 {
+		t.Fatalf("expected 2 unsigned cosigner lines, got %d:\n%s", unsignedLines, view)
+	}
+	if !strings.Contains(view, "✓ Alice c6f69ea5") {
+		t.Fatalf("missing signed cosigner line:\n%s", view)
+	}
+	if !strings.Contains(view, "○ Bob 1234abcd") || !strings.Contains(view, "○ Carol deadbeef") {
+		t.Fatalf("missing unsigned cosigner lines:\n%s", view)
+	}
+	if !strings.Contains(view, "Next: Bob needs to sign") {
+		t.Fatalf("missing next signer line:\n%s", view)
+	}
+
+	ready, _ := newMultisigProgressSend(t, 2).Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	readyView := stripANSI(ready.View())
+	if !strings.Contains(readyView, "Ready to broadcast") {
+		t.Fatalf("expected ready-to-broadcast line:\n%s", readyView)
+	}
+	if strings.Contains(readyView, "Next:") {
+		t.Fatalf("ready view should not show a next signer:\n%s", readyView)
 	}
 }
