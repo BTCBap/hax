@@ -24,3 +24,18 @@ func TestResetWalletData_ClearsWalletKeepsChain(t *testing.T) {
 		t.Fatal("chain data should be kept")
 	}
 }
+
+func TestHeaderSnapshotCopiesScalarsWithoutSlices(t *testing.T) {
+	s := NewWalletState()
+	s.UpdateBalance(5000)
+	s.UpdateTransactions([]api.Transaction{{TxID: "a"}})
+	s.UpdateUTXOs([]api.UTXO{{TxID: "a"}})
+	s.MarkSynced(100)
+	snap := s.HeaderSnapshot()
+	if snap.Balance != 5000 || snap.BlockHeight != 100 || snap.Status != SyncStatusSynced {
+		t.Fatalf("header fields not copied: %+v", snap)
+	}
+	if len(snap.Transactions) != 0 || len(snap.UTXOs) != 0 {
+		t.Fatalf("header snapshot copied slices: %d txs, %d utxos", len(snap.Transactions), len(snap.UTXOs))
+	}
+}
