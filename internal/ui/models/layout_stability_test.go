@@ -234,6 +234,46 @@ func TestSendAmountLayoutStable(t *testing.T) {
 	}
 }
 
+func TestSendAmountEchoLayoutStable(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{name: "empty", input: ""},
+		{name: "valid", input: "1234567"},
+		{name: "invalid", input: "12x"},
+	}
+
+	var wantLines int
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestSend(t)
+			advanceToAmount(&m)
+			m.usesBTC = false
+			m.width = 80
+			m.height = 24
+			m.amountInput.SetValue(tc.input)
+
+			view := m.View()
+			lines := requireLineCount(t, view)
+			requireTextPosition(t, view, "Enter amount in satoshis:")
+			requireTextPosition(t, view, "enter continue")
+
+			if tc.name == "valid" && !strings.Contains(stripANSI(view), "= 1,234,567 sats") {
+				t.Fatalf("grouped echo missing from view:\n%s", stripANSI(view))
+			}
+
+			if i == 0 {
+				wantLines = lines
+				return
+			}
+			if lines != wantLines {
+				t.Fatalf("view has %d lines, want %d", lines, wantLines)
+			}
+		})
+	}
+}
+
 func TestConnectionRPCFormLayoutStable(t *testing.T) {
 	cases := []string{"", "node.example.com", "a-very-long-host-name.example.onion"}
 	var wantHost, wantUser, wantCookie viewPosition
@@ -401,6 +441,52 @@ func TestUTXOsLayoutStableAcrossCursor(t *testing.T) {
 			t.Fatalf("row %d: helper moved from x=%d to x=%d", i, wantHelper.col, got.col)
 		}
 	}
+}
+
+func TestUTXOsFilterLayoutStable(t *testing.T) {
+	m := utxoLayoutModel(t, 80, 24)
+	base := m.View()
+	wantLines := requireLineCount(t, base)
+	wantSummary := requireTextPosition(t, base, "coins")
+	wantMempool := requireTextPosition(t, base, "mempool ")
+	wantFrozen := requireTextPosition(t, base, "frozen ")
+	assertFits(t, base, 80)
+
+	model, _ := m.Update(keyRune('/'))
+	m = model.(UTXOsModel)
+	inFilter := m.View()
+	if got := requireLineCount(t, inFilter); got != wantLines {
+		t.Fatalf("filter mode changed line count from %d to %d", wantLines, got)
+	}
+	if !strings.Contains(stripANSI(inFilter), "/ ") {
+		t.Fatalf("filter mode missing input line:\n%s", stripANSI(inFilter))
+	}
+	for _, anchor := range []struct {
+		text string
+		want viewPosition
+	}{{"coins", wantSummary}, {"mempool ", wantMempool}, {"frozen ", wantFrozen}} {
+		if got := requireTextPosition(t, inFilter, anchor.text); got != anchor.want {
+			t.Fatalf("filter mode moved %q from %+v to %+v", anchor.text, anchor.want, got)
+		}
+	}
+	assertFits(t, inFilter, 80)
+
+	m = typeUTXOFilterText(m, "coin-alpha")
+	model, _ = m.Update(keyCode(tea.KeyEnter))
+	m = model.(UTXOsModel)
+	filtered := m.View()
+	if got := requireLineCount(t, filtered); got != wantLines {
+		t.Fatalf("active filter changed line count from %d to %d", wantLines, got)
+	}
+	for _, anchor := range []struct {
+		text string
+		want viewPosition
+	}{{"coins", wantSummary}, {"mempool ", wantMempool}, {"frozen ", wantFrozen}} {
+		if got := requireTextPosition(t, filtered, anchor.text); got != anchor.want {
+			t.Fatalf("active filter moved %q from %+v to %+v", anchor.text, anchor.want, got)
+		}
+	}
+	assertFits(t, filtered, 80)
 }
 
 func TestUTXOsSortKeysChangeHeader(t *testing.T) {

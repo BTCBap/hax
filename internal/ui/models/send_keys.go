@@ -128,7 +128,7 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 
 		// Parse amount
 		if m.usesBTC {
-			sats, err := api.ParseBTC(amtStr)
+			sats, err := parseSendAmount(amtStr, true)
 			if err != nil {
 				m.err = fmt.Errorf("invalid BTC amount: %v", err)
 				return true, nil
@@ -136,13 +136,13 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 			m.amountSats = sats
 			m.amountBTC = sats.ToBTC()
 		} else {
-			sats, err := strconv.ParseInt(strings.TrimSpace(amtStr), 10, 64)
-			if err != nil || sats <= 0 || api.Satoshi(sats) > api.MaxMoney {
-				m.err = fmt.Errorf("invalid satoshi amount")
+			sats, err := parseSendAmount(amtStr, false)
+			if err != nil {
+				m.err = err
 				return true, nil
 			}
-			m.amountSats = api.Satoshi(sats)
-			m.amountBTC = api.Satoshi(sats).ToBTC()
+			m.amountSats = sats
+			m.amountBTC = sats.ToBTC()
 		}
 
 		// Validate recipient address is not empty
@@ -376,6 +376,31 @@ func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.C
 		for i := range m.utxoSelected {
 			m.utxoSelected[i] = false
 		}
+	case "f":
+		if m.sendAll {
+			return m, nil
+		}
+		if len(m.utxos) == 0 {
+			return m, nil
+		}
+		u := m.utxos[m.cursor]
+		if err := m.walletManager.SetUTXOFrozen(u.TxID, u.Vout, true); err != nil {
+			m.err = err
+			return m, nil
+		}
+		m.utxos = append(m.utxos[:m.cursor], m.utxos[m.cursor+1:]...)
+		if m.cursor < len(m.utxoSelected) {
+			m.utxoSelected = append(m.utxoSelected[:m.cursor], m.utxoSelected[m.cursor+1:]...)
+		}
+		m.frozenCount++
+		if m.cursor >= len(m.utxos) {
+			m.cursor = len(m.utxos) - 1
+		}
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.err = nil
+
 	case "tab":
 		if m.sendAll {
 			m.forceSelectAllUTXOs()
