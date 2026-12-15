@@ -146,6 +146,9 @@ type SendModel struct {
 	psbtImported   bool                   // PSBT arrived from outside hax's send flow
 	bump           *feeBumpState          // Set when speeding up a pending transaction
 
+	privacyFindings []wallet.PrivacyFinding // Review privacy check for this transaction
+	privacyChecked  bool                    // True when privacyFindings applies to this review
+
 	// Transaction visualizer overlay for the review and PSBT signing steps.
 	txFlow *TxFlowView
 
@@ -647,8 +650,8 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					break
 				}
 			}
-			m.setPSBTResult(msg.Result)
 			m.psbtImported = false
+			m.setPSBTResult(msg.Result)
 			if m.bump != nil {
 				m.recipients = m.bumpRecipients()
 			}
@@ -714,8 +717,8 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			// Successfully loaded PSBT from file
 			m.psbtFilePath = msg.FilePath
 			m.psbtBase64 = msg.Base64
-			m.setPSBTResult(msg.Result)
 			m.psbtImported = true
+			m.setPSBTResult(msg.Result)
 			m.psbtSigsAdded = msg.SigsAdded
 			m.psbtExportErr = nil
 			m.trigger(time.Now())

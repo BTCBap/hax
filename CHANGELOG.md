@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
+
 ### Changed
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
 
