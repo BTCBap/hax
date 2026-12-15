@@ -376,6 +376,31 @@ func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.C
 		for i := range m.utxoSelected {
 			m.utxoSelected[i] = false
 		}
+	case "f":
+		if m.sendAll {
+			return m, nil
+		}
+		if len(m.utxos) == 0 {
+			return m, nil
+		}
+		u := m.utxos[m.cursor]
+		if err := m.walletManager.SetUTXOFrozen(u.TxID, u.Vout, true); err != nil {
+			m.err = err
+			return m, nil
+		}
+		m.utxos = append(m.utxos[:m.cursor], m.utxos[m.cursor+1:]...)
+		if m.cursor < len(m.utxoSelected) {
+			m.utxoSelected = append(m.utxoSelected[:m.cursor], m.utxoSelected[m.cursor+1:]...)
+		}
+		m.frozenCount++
+		if m.cursor >= len(m.utxos) {
+			m.cursor = len(m.utxos) - 1
+		}
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.err = nil
+
 	case "tab":
 		if m.sendAll {
 			m.forceSelectAllUTXOs()
