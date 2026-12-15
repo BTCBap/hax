@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- `explorer_url` config setting to use your own block explorer or turn explorer links off.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added

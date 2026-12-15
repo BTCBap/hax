@@ -98,6 +98,14 @@ type TransactionHistoryModel struct {
 
 	// stealth hides transaction amounts.
 	stealth bool
+
+	// explorerURL is the configured block explorer template: empty uses the
+	// default mempool.space URL and "off" disables explorer links.
+	explorerURL string
+
+	// statusMsg is a short transient header status.
+	statusMsg  string
+	statusTime time.Time
 }
 
 // TransactionsMsg carries fetched transactions
@@ -389,6 +397,14 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		}
 
+		if m.statusMsg != "" {
+			if time.Since(m.statusTime) > 3*time.Second {
+				m.statusMsg = ""
+			} else {
+				needsAnimation = true
+			}
+		}
+
 		if needsAnimation {
 			cmds = append(cmds, m.animateTick())
 		}
@@ -508,7 +524,13 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				absoluteIndex := m.currentPage*m.itemsPerPage + m.selectedRow
 				if absoluteIndex >= 0 && absoluteIndex < len(m.filteredTransactions) {
 					tx := m.filteredTransactions[absoluteIndex]
-					_ = openTransactionInBrowser(walletNetwork(m.walletManager), tx.TxID)
+					if m.explorerURL == "off" {
+						m.statusMsg = explorerLinksOffStatus
+						m.statusTime = time.Now()
+						cmds = append(cmds, m.animateTick())
+					} else {
+						_ = openTransactionInBrowser(m.explorerURL, walletNetwork(m.walletManager), tx.TxID)
+					}
 				}
 			}
 
@@ -1418,10 +1440,15 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		leftHeader += " " + pageInfo
 	}
 
+	headerStatus := copyStatus
+	if m.statusMsg != "" && time.Since(m.statusTime) <= 3*time.Second {
+		headerStatus = styles.WarningText.Render(m.statusMsg)
+	}
+
 	headerLine := leftHeader
-	if copyStatus != "" {
-		// Keep copy status directly after title/page indicator.
-		headerLine = leftHeader + " " + copyStatus
+	if headerStatus != "" {
+		// Keep transient status directly after title/page indicator.
+		headerLine = leftHeader + " " + headerStatus
 	}
 
 	return headerLine + metaLine
@@ -1755,8 +1782,16 @@ func formatConfirmations(txBlockHeight, chainHeight int64, confirmed bool) strin
 	}
 }
 
-func openTransactionInBrowser(network, txID string) error {
-	url := wallet.ExplorerTxURL(network, txID)
+const explorerLinksOffStatus = "Explorer links are off in config"
+
+func openTransactionInBrowser(explorerURL, network, txID string) error {
+	url, ok := wallet.ExplorerTxURLWith(explorerURL, network, txID)
+	if !ok {
+		if explorerURL == "off" {
+			return fmt.Errorf("%s", explorerLinksOffStatus)
+		}
+		return fmt.Errorf("invalid transaction ID")
+	}
 
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

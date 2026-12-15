@@ -641,6 +641,7 @@ func (m ConnectionSetupModel) saveConfig() error {
 		cfg.DisplayUnit = existing.DisplayUnit
 		cfg.GapLimit = existing.GapLimit
 		cfg.RecentServers = existing.RecentServers
+		cfg.ExplorerURL = existing.ExplorerURL
 	}
 
 	// Add current server to recent servers (Electrum only)

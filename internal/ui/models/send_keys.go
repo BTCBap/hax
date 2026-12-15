@@ -1052,7 +1052,13 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	case "u":
 		// Copy the full explorer link, even when the visible text is shortened.
 		if m.txID != "" {
-			url := wallet.ExplorerTxURL(walletNetwork(m.walletManager), m.txID)
+			url, ok := wallet.ExplorerTxURLWith(m.explorerURL, walletNetwork(m.walletManager), m.txID)
+			if !ok {
+				if m.explorerURL == "off" {
+					m.explorerStatus = explorerLinksOffStatus
+				}
+				return m, nil
+			}
 			cmd, err := copyToClipboard(url)
 			if err == nil || cmd != nil {
 				m.showCopied = true
@@ -1066,9 +1072,13 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		return m, nil
 
 	case "enter":
-		// Open transaction in browser on mempool.space
+		// Open the transaction in the configured explorer.
 		if m.txID != "" {
-			_ = openTransactionInBrowser(walletNetwork(m.walletManager), m.txID)
+			if m.explorerURL == "off" {
+				m.explorerStatus = explorerLinksOffStatus
+				return m, nil
+			}
+			_ = openTransactionInBrowser(m.explorerURL, walletNetwork(m.walletManager), m.txID)
 		}
 		return m, nil
 
