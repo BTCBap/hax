@@ -15,6 +15,8 @@ type ConnectionDiagnostics = wallet.ConnectionDiagnostics
 type WalletService interface {
 	// State
 	GetState() wallet.WalletStateSnapshot
+	// GetStateHeader returns state metadata without copying transactions or UTXOs.
+	GetStateHeader() wallet.WalletStateSnapshot
 	GetStatePtr() *wallet.WalletState
 	IsUnlocked() bool
 	GetWalletName() string
