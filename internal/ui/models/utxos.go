@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/config"
@@ -768,13 +769,23 @@ func (m UTXOsModel) summaryLine(displayUnit wallet.DisplayUnit) string {
 	mempoolStr := maskAmount(summaryAmount(mempool, displayUnit), m.stealth)
 	frozenStr := maskAmount(summaryAmount(frozen, displayUnit), m.stealth)
 
-	return strings.Join([]string{
+	segments := []string{
 		styles.DimText.Render(fmt.Sprintf("%d coins", len(m.utxos))),
 		styles.HighlightText.Render(totalStr),
 		styles.DimText.Render("mempool ") + styles.HighlightText.Render(mempoolStr),
 		styles.DimText.Render("frozen ") + styles.HighlightText.Render(frozenStr) +
 			styles.DimText.Render(fmt.Sprintf(" (%d)", frozenCount)),
-	}, " · ")
+	}
+	if m.filterText != "" && !m.filterMode {
+		segments = append(segments, styles.DimText.Render(
+			fmt.Sprintf("filter: %s (%d shown)", m.filterText, len(m.filteredUTXOs))))
+	}
+	line := strings.Join(segments, " · ")
+	maxWidth := m.width
+	if maxWidth <= 0 {
+		maxWidth = utxoContentWidth + 4
+	}
+	return ansi.Truncate(line, maxWidth, "…")
 }
 
 // summaryAmount formats an amount without its unit suffix for the trailing
@@ -848,12 +859,20 @@ func (m UTXOsModel) View() string {
 	help := styles.RenderHelpWrapped(helpWidth,
 		styles.HK("↑/↓", "navigate"),
 		styles.HK("←/→", "page"),
+		styles.HK("/", "search"),
 		styles.HK("e", "edit label"),
 		styles.HK("c", "copy"),
 		styles.HK("f", "freeze"),
 		styles.HK("1/2", "sort"),
 		styles.HK("esc", "back"),
 	)
+	if m.filterMode {
+		lines := []string{"/ " + m.filterInput.View()}
+		for len(lines) < strings.Count(help, "\n")+1 {
+			lines = append(lines, "")
+		}
+		help = strings.Join(lines, "\n")
+	}
 
 	return strings.Join([]string{
 		header + copyStatus,
