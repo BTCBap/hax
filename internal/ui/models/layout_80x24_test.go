@@ -81,6 +81,12 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.hwiDevices = hwiDevicesForLayout()
 			return m
 		},
+		"send_ur_input": func(w *MockWalletManager) screenModel {
+			return urInputIdleForLayout(w)
+		},
+		"send_ur_input_partial": func(w *MockWalletManager) screenModel {
+			return urInputPartialForLayout(w)
+		},
 		"send_psbt_multisig": func(w *MockWalletManager) screenModel {
 			w.IsMultisigFn = func() bool { return true }
 			w.CanSignMultisigLocallyFn = func() bool { return true }

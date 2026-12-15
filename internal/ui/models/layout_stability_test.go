@@ -1273,6 +1273,72 @@ func TestServerSwitcherLayoutStable(t *testing.T) {
 		t.Fatalf("switcher contains a mainnet label:\n%s", stripANSI(testnetView))
 	}
 	assertFits(t, testnetView, 80)
+
+}
+
+// The UR import overlay reserves a status line for multi-part progress. Header,
+// hint, input and help rows must stay in place across idle, typed and partial
+// states at both supported terminal sizes.
+func TestSendURInputLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{
+		{"80x24", 80, 24},
+		{"120x40", 120, 40},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			build := func(m SendModel) SendModel {
+				m.width, m.height = size.w, size.h
+				return m
+			}
+			idle := build(urInputIdleForLayout(NewMockWalletManager()))
+			baseView := idle.View()
+			wantLines := requireLineCount(t, baseView)
+			wantHeader := requireTextPosition(t, baseView, "Import Signed PSBT")
+			wantHint := requireTextPosition(t, baseView, "(base64, hex or ur:crypto-psbt/...)")
+			wantInput := requireTextPosition(t, baseView, ">")
+			wantHelp := requireTextPosition(t, baseView, "esc")
+			if strings.Contains(stripANSI(baseView), "Parts:") {
+				t.Fatalf("idle UR input shows stale progress:\n%s", stripANSI(baseView))
+			}
+
+			typed := build(urInputIdleForLayout(NewMockWalletManager()))
+			typed.urInput.SetValue("cHNidP8BAP0CAQAAAcc")
+
+			states := []struct {
+				name string
+				m    SendModel
+				want string
+			}{
+				{"idle", idle, ""},
+				{"typed", typed, ""},
+				{"partial", build(urInputPartialForLayout(NewMockWalletManager())), "Parts: 1 received"},
+			}
+			for _, state := range states {
+				view := state.m.View()
+				if got := requireLineCount(t, view); got != wantLines {
+					t.Fatalf("%s: %d lines, want %d", state.name, got, wantLines)
+				}
+				if got := requireTextPosition(t, view, "Import Signed PSBT"); got != wantHeader {
+					t.Fatalf("%s: header moved from %+v to %+v", state.name, wantHeader, got)
+				}
+				if got := requireTextPosition(t, view, "(base64, hex or ur:crypto-psbt/...)"); got != wantHint {
+					t.Fatalf("%s: hint moved from %+v to %+v", state.name, wantHint, got)
+				}
+				if got := requireTextPosition(t, view, ">"); got != wantInput {
+					t.Fatalf("%s: input moved from %+v to %+v", state.name, wantInput, got)
+				}
+				if got := requireTextPosition(t, view, "esc"); got != wantHelp {
+					t.Fatalf("%s: help moved from %+v to %+v", state.name, wantHelp, got)
+				}
+				if state.want != "" && !strings.Contains(stripANSI(view), state.want) {
+					t.Fatalf("%s: view missing %q:\n%s", state.name, state.want, stripANSI(view))
+				}
+				assertFits(t, view, size.w)
+			}
+		})
+	}
 }
 
 // The fee source line is reserved in every fee step state, so switching
