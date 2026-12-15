@@ -140,7 +140,7 @@ func decodeWitnessStack(raw []byte) (wire.TxWitness, error) {
 	witness := make(wire.TxWitness, 0, count)
 	for i := uint64(0); i < count; i++ {
 		size, err := wire.ReadVarInt(r, 0)
-		if err != nil || size > maxBIP322SignatureBytes || size > uint64(r.Len()) {
+		if err != nil || size > maxBIP322SignatureBytes {
 			return nil, errInvalidBIP322Signature
 		}
 		item := make([]byte, size)
