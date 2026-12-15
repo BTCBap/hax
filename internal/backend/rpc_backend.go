@@ -414,6 +414,14 @@ func (b *RPCBackend) AddressToScripthash(_ string) (string, error) {
 	return "", nil
 }
 
+// Endpoint returns the configured Bitcoin Core RPC host and port.
+func (b *RPCBackend) Endpoint() (string, int) {
+	if b.config == nil || b.config.RPC == nil {
+		return "", 0
+	}
+	return b.config.RPC.Host, b.config.RPC.Port
+}
+
 // ServerInfo returns version and chain name for display purposes.
 func (b *RPCBackend) ServerInfo() (software, protocol string) {
 	return b.ServerVersion(), b.Chain()

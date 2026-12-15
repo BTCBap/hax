@@ -307,6 +307,7 @@ func (m HelpModel) renderKeyboardShortcuts() string {
 	lines = append(lines, styles.SectionSubheaderStyle.Render("  Settings"))
 	lines = append(lines, m.shortcut("esc/q", "Back"))
 	lines = append(lines, m.shortcut("b", "Backend / connection settings"))
+	lines = append(lines, m.shortcut("x", "Connection diagnostics"))
 	if m.walletMode() != helpWalletMultisig {
 		lines = append(lines, m.shortcut("c", "Copy xpub"))
 	}

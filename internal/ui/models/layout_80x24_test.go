@@ -152,6 +152,31 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.backupExportPath = "~/.hax/test-wallet_backup.json"
 			return m
 		},
+		"settings_connection_diagnostics": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showConnectionDiagnostics = true
+			m.diagnosticsLoading = false
+			m.connectionDiagnostics = loadedDiagnostics()
+			return m
+		},
+		"settings_connection_diagnostics_loading": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showConnectionDiagnostics = true
+			m.diagnosticsLoading = true
+			return m
+		},
+		"settings_connection_diagnostics_error": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showConnectionDiagnostics = true
+			m.diagnosticsLoading = false
+			m.connectionDiagnostics = ConnectionDiagnostics{
+				BackendType: "rpc",
+				Host:        "127.0.0.1",
+				Port:        8332,
+				Err:         "connection refused",
+			}
+			return m
+		},
 		"help":  func(w *MockWalletManager) screenModel { return NewHelpModel(w) },
 		"setup": func(w *MockWalletManager) screenModel { return NewWalletSetupModel(w, nil) },
 		"setup_hwi_devices": func(w *MockWalletManager) screenModel {

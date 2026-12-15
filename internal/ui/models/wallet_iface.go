@@ -7,6 +7,9 @@ import (
 	"github.com/btcsuite/btcd/btcutil/psbt"
 )
 
+// ConnectionDiagnostics is the live backend summary shown by Settings.
+type ConnectionDiagnostics = wallet.ConnectionDiagnostics
+
 // WalletService defines the interface that UI models use to interact with the wallet.
 // *wallet.WalletManager satisfies this interface implicitly.
 type WalletService interface {
@@ -30,6 +33,7 @@ type WalletService interface {
 	// Backend
 	SetBackend(b backend.BitcoinBackend) error
 	GetBackend() backend.BitcoinBackend
+	GetConnectionDiagnostics() ConnectionDiagnostics
 
 	// Wallet lifecycle
 	CreateWallet(name, password string, wordCount int) (string, error)

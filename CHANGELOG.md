@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Settings: x shows connection diagnostics (server, version, block height, last sync, latency, certificate pin).
+
 ## [1.5.0] - 2026-10-31
 
 ### Added

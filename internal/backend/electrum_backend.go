@@ -712,6 +712,14 @@ func (b *ElectrumBackend) captureCertFingerprint(conn *tls.Conn) {
 	}
 }
 
+// Endpoint returns the configured Electrum server host and port.
+func (b *ElectrumBackend) Endpoint() (string, int) {
+	if b.config == nil || b.config.Electrum == nil {
+		return "", 0
+	}
+	return b.config.Electrum.Host, b.config.Electrum.Port
+}
+
 // ServerInfo returns the server software and protocol version from the handshake
 func (b *ElectrumBackend) ServerInfo() (software, protocol string) {
 	b.mu.RLock()

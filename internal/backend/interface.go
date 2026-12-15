@@ -60,3 +60,9 @@ type BitcoinBackend interface {
 type DropNotifier interface {
 	Drops() <-chan error
 }
+
+// EndpointProvider is implemented by backends that know the server address
+// they were configured with.
+type EndpointProvider interface {
+	Endpoint() (host string, port int)
+}

@@ -61,6 +61,11 @@ type SettingsModel struct {
 	descriptorUR       string // UR-encoded descriptor for QR code
 	descriptorQR       *qrCodeCache
 
+	// Connection diagnostics panel
+	showConnectionDiagnostics bool
+	diagnosticsLoading        bool
+	connectionDiagnostics     ConnectionDiagnostics
+
 	// Single-sig seed import (for watch-only wallets)
 	showSingleSigSeedInput bool   // Show seed input for watch-only single-sig
 	singleSigImportError   string // Error from seed import
@@ -231,6 +236,11 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			cmds = append(cmds, m.animateTick())
 		}
 
+	case ConnectionDiagnosticsMsg:
+		m.connectionDiagnostics = msg.Diagnostics
+		m.diagnosticsLoading = false
+		return m, nil
+
 	case tea.PasteMsg:
 		var cmd tea.Cmd
 		switch {
@@ -258,6 +268,9 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 		if m.showBackupExport {
 			return m.updateBackupExport(msg)
+		}
+		if m.showConnectionDiagnostics {
+			return m.updateConnectionDiagnostics(msg)
 		}
 
 		// Handle mnemonic warning state
@@ -716,6 +729,12 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "l":
 			// Import BIP329 labels from a JSON Lines file.
 			return m, m.openLabelImport()
+		case "x", "X":
+			// Show live connection diagnostics. "c" already copies the xpub.
+			m.showConnectionDiagnostics = true
+			m.diagnosticsLoading = true
+			m.connectionDiagnostics = ConnectionDiagnostics{}
+			return m, m.fetchConnectionDiagnostics()
 		case "B":
 			// Export descriptors, xpubs and labels without private keys.
 			m.openBackupExport()
