@@ -45,7 +45,6 @@ const (
 	StateFees
 	StateSettings
 	StateHelp
-	StateServerSwitcher
 )
 
 const (
@@ -111,7 +110,6 @@ type RootModel struct {
 	feesModel               screenModel
 	settingsModel           screenModel
 	helpModel               screenModel
-	serverSwitcherModel     screenModel
 
 	alertModel alert.AlertModel
 
@@ -154,7 +152,7 @@ const (
 // usesRootViewport reports whether the active screen should use root-level overflow scrolling.
 func (m RootModel) usesRootViewport() bool {
 	switch m.state {
-	case StateAddresses, StateSend, StateSettings, StateWalletSetup, StateHelp, StateUTXOs, StateFees, StateTransactionHistory, StateServerSwitcher:
+	case StateAddresses, StateSend, StateSettings, StateWalletSetup, StateHelp, StateUTXOs, StateFees, StateTransactionHistory:
 		return false
 	default:
 		return true
@@ -318,9 +316,6 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Batch(cmds...)
 		}
-		if msg.String() == "O" && m.canOpenServerSwitcher() {
-			return m.Update(NavigateMsg{Target: StateServerSwitcher})
-		}
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -362,9 +357,6 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Target != StateConnectionSetup {
 			m.connectionSetupModel = nil
-		}
-		if msg.Target != StateServerSwitcher {
-			m.serverSwitcherModel = nil
 		}
 
 		m.state = msg.Target
@@ -456,9 +448,6 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.helpModel = NewHelpModel(m.walletManager)
 				isNewModel = true
 			}
-		case StateServerSwitcher:
-			m.serverSwitcherModel = NewServerSwitcherModel(m.walletManager, m.configManager, prevState)
-			isNewModel = true
 		}
 
 		updateAlertAndReturn := func(otherCmd tea.Cmd) (RootModel, tea.Cmd) {
@@ -798,7 +787,6 @@ func (m *RootModel) refreshTheme() tea.Cmd {
 	update(&m.feesModel)
 	update(&m.settingsModel)
 	update(&m.helpModel)
-	update(&m.serverSwitcherModel)
 	return tea.Batch(cmds...)
 }
 
@@ -879,8 +867,6 @@ func (m RootModel) getActiveModel() screenModel {
 		return m.settingsModel
 	case StateHelp:
 		return m.helpModel
-	case StateServerSwitcher:
-		return m.serverSwitcherModel
 	default:
 		return nil
 	}
@@ -917,8 +903,6 @@ func (m *RootModel) setActiveModel(state AppState, model screenModel) {
 		m.settingsModel = model
 	case StateHelp:
 		m.helpModel = model
-	case StateServerSwitcher:
-		m.serverSwitcherModel = model
 	}
 }
 
@@ -975,7 +959,6 @@ func (m RootModel) renderContent() string {
 		StateFees:               "Fees",
 		StateSettings:           "Settings",
 		StateHelp:               "Help",
-		StateServerSwitcher:     "ServerSwitcher",
 	}
 
 	model := m.getActiveModel()
@@ -1094,19 +1077,6 @@ func (m RootModel) applySavedBackend(then AppState, fallback *backend.BackendCon
 		}
 		return BackendChangedMsg{Then: then, Err: err}
 	}
-}
-
-// canOpenServerSwitcher reports whether the global server switcher shortcut
-// may fire on the current screen.
-func (m RootModel) canOpenServerSwitcher() bool {
-	if m.walletManager == nil || !m.walletManager.IsUnlocked() {
-		return false
-	}
-	switch m.state {
-	case StateSplash, StateWalletSetup, StateUnlock, StateConnectionSetup, StateServerSwitcher:
-		return false
-	}
-	return !modelCapturesTextInput(m.getActiveModel())
 }
 
 // clearPerServerCaches drops UI state derived from the previous server so the

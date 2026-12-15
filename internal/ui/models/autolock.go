@@ -74,7 +74,6 @@ func (m RootModel) autoLock() (RootModel, tea.Cmd) {
 	m.feesModel = nil
 	m.settingsModel = nil
 	m.helpModel = nil
-	m.serverSwitcherModel = nil
 	// These screens can hold a seed phrase, BIP39 passphrase, or RPC
 	// credentials, so drop them rather than keeping them resident.
 	m.walletSetupModel = nil

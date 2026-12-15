@@ -10,6 +10,35 @@ import (
 	"github.com/BTCBap/hax/internal/config"
 )
 
+func testElectrumBackend(network, host string, port int) *backend.BackendConfig {
+	return &backend.BackendConfig{
+		Type:    backend.BackendTypeElectrum,
+		Network: network,
+		Electrum: &backend.ElectrumConfig{
+			Host:   host,
+			Port:   port,
+			UseSSL: true,
+		},
+	}
+}
+
+func newSwitcherConfigManager(t *testing.T, cfg *config.AppConfig) *config.ConfigManager {
+	t.Helper()
+	cm, err := config.NewConfigManager(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg != nil {
+		if cfg.Version == 0 {
+			cfg.Version = 1
+		}
+		if err := cm.Save(cfg); err != nil {
+			t.Fatalf("save config: %v", err)
+		}
+	}
+	return cm
+}
+
 func newTestConnectionSetupModel(t *testing.T, returnToSettings bool) ConnectionSetupModel {
 	t.Helper()
 	cm, err := config.NewConfigManager(t.TempDir())

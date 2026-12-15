@@ -12,7 +12,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/backend"
-	"github.com/BTCBap/hax/internal/config"
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
@@ -357,67 +356,6 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.step = StepMultisigEnterCosigners
 			m.showHWIDevices = true
 			m.hwiDevices = hwiDevicesForLayout()
-			return m
-		},
-		"switcher": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			return m
-		},
-		"switcher_testnet": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "testnet")
-			return m
-		},
-		"switcher_saved": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.cfg = switcherLayoutConfig()
-			m.rebuildEntries()
-			m.clampCursor()
-			return m
-		},
-		"switcher_empty": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.cfg = &config.AppConfig{Version: 1}
-			m.rebuildEntries()
-			m.entries = nil
-			m.clampCursor()
-			return m
-		},
-		"switcher_form": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.openForm(false)
-			m.formName.SetValue("A very long saved server name that exceeds the cell")
-			m.formHost.SetValue("a-very-long-host-name.example.onion")
-			return m
-		},
-		"switcher_form_error": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.openForm(false)
-			m.err = "Invalid host: host must not contain credentials or another host"
-			return m
-		},
-		"switcher_confirm": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.cfg = switcherLayoutConfig()
-			m.rebuildEntries()
-			m.pendingRemove = m.cfg.SavedServers[0]
-			m.pendingRemoveIndex = 0
-			m.mode = modeSwitcherConfirmRemove
-			return m
-		},
-		"switcher_pin": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.mode = modeSwitcherPinPrompt
-			m.pinMismatch = &backend.PinMismatchError{
-				Server:    "new.example:50003",
-				Pinned:    strings.Repeat("a", 64),
-				Presented: strings.Repeat("b", 64),
-			}
-			return m
-		},
-		"switcher_connecting": func(w *MockWalletManager) screenModel {
-			m := newSwitcherLayoutModel(w, "mainnet")
-			m.mode = modeSwitcherConnecting
-			m.status = "Connecting to a server with a long display name…"
 			return m
 		},
 		"connection": func(*MockWalletManager) screenModel { return NewConnectionSetupModel(nil, false) },
