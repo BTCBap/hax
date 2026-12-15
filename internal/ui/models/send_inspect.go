@@ -50,6 +50,7 @@ func (m *SendModel) setPSBTResult(r *wallet.PSBTResult) {
 		m.psbtImported = false
 	}
 	m.refreshInspection()
+	m.refreshPrivacyCheck()
 }
 
 // setImportedPSBTResult replaces the current PSBT with one that came from
@@ -57,8 +58,8 @@ func (m *SendModel) setPSBTResult(r *wallet.PSBTResult) {
 // external payment in an imported PSBT needs explicit confirmation because
 // the destination wasn't chosen in hax's own send flow.
 func (m *SendModel) setImportedPSBTResult(r *wallet.PSBTResult) {
-	m.setPSBTResult(r)
 	m.psbtImported = r != nil
+	m.setPSBTResult(r)
 }
 
 // signingGate reports whether the inspected PSBT may be signed. A non-empty

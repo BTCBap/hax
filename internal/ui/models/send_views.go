@@ -726,6 +726,7 @@ func (m SendModel) buildReviewScrollable() (string, string, string) {
 	}
 
 	feeSection := styles.BoxStyle.Width(boxWidth + 2).Render(strings.Join(feeRows, "\n"))
+	privacySection := m.buildPrivacySection(boxWidth)
 
 	reviewWarnings := m.buildReviewWarnings(totalRecipientAmount, displayFee, txVSize)
 	warningSection := ""
@@ -772,6 +773,9 @@ func (m SendModel) buildReviewScrollable() (string, string, string) {
 		sections = append(sections, inputsSection)
 	}
 	sections = append(sections, outputsSection, feeSection)
+	if privacySection != "" {
+		sections = append(sections, privacySection)
+	}
 	if warningSection != "" {
 		sections = append(sections, warningSection)
 	}
