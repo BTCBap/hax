@@ -1106,6 +1106,13 @@ func TestDashboardPendingLayoutStable(t *testing.T) {
 				t.Fatalf("zero pending slot is not blank: %q", zeroLines[chipRow])
 			}
 			assertFits(t, twoView, size.w)
+
+			highlighted := two.highlightPendingTx("p1")
+			hlView := highlighted.View()
+			if got := requireLineCount(t, hlView); got != wantLines {
+				t.Fatalf("landing highlight changed line count from %d to %d", wantLines, got)
+			}
+			assertFits(t, hlView, size.w)
 		})
 	}
 }

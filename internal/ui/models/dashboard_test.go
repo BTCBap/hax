@@ -357,3 +357,69 @@ func TestDashboard_PendingHeaderChip(t *testing.T) {
 		})
 	}
 }
+
+func TestDashboard_PendingLandingHighlight(t *testing.T) {
+	txs := []api.Transaction{
+		{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 100}},
+		{TxID: "p1", Status: api.Status{Confirmed: false}},
+		{TxID: "p2", Status: api.Status{Confirmed: false}},
+	}
+	state := wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Balance:      100000,
+		BlockHeight:  100,
+		Transactions: txs,
+	}
+	mock := NewMockWalletManager()
+	mock.GetStateFn = func() wallet.WalletStateSnapshot { return state }
+	m := NewMainDashboardModel(mock, nil)
+	m.width, m.height = 120, 40
+	m.loading = false
+
+	baseRaw := m.View()
+	hl := m.highlightPendingTx("p1")
+	if got := hl.pendingHighlightRow(len(hl.recentTxs)); got != 1 {
+		t.Fatalf("highlight row = %d, want 1 (the broadcast tx)", got)
+	}
+	if got := m.highlightPendingTx("missing").pendingHighlightRow(len(m.recentTxs)); got != 0 {
+		t.Fatalf("fallback highlight row = %d, want 0 (first pending)", got)
+	}
+
+	hlRaw := hl.View()
+	if stripANSI(hlRaw) != stripANSI(baseRaw) {
+		t.Fatalf("highlight changed row text:\nbase:\n%s\nhighlighted:\n%s",
+			stripANSI(baseRaw), stripANSI(hlRaw))
+	}
+	if hlRaw == baseRaw {
+		t.Fatal("highlight did not style any row")
+	}
+	baseLines := strings.Split(baseRaw, "\n")
+	hlLines := strings.Split(hlRaw, "\n")
+	changed := 0
+	for i := range hlLines {
+		if hlLines[i] != baseLines[i] {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("highlight changed %d rows, want 1", changed)
+	}
+
+	cleared, _ := hl.Update(keyRune('x'))
+	dash := cleared.(MainDashboardModel)
+	if dash.highlightPendingTxID != "" {
+		t.Fatal("key press did not clear the landing highlight")
+	}
+	if dash.View() != baseRaw {
+		t.Fatal("cleared highlight view differs from baseline")
+	}
+
+	synced, _ := hl.Update(StateChangedMsg{State: state})
+	dash = synced.(MainDashboardModel)
+	if dash.highlightPendingTxID != "" {
+		t.Fatal("sync did not clear the landing highlight")
+	}
+	if dash.View() != baseRaw {
+		t.Fatal("post-sync highlight view differs from baseline")
+	}
+}

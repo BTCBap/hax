@@ -178,3 +178,24 @@ func TestTransactionSentPendingChip(t *testing.T) {
 		})
 	}
 }
+
+func TestSendCompleteReturnCarriesPendingTxID(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{keyRune('q'), keyCode(tea.KeyEscape)} {
+		m := newSentTestModel(t, wallet.NetworkTestnet, 80)
+		_, cmd := m.Update(key)
+		if cmd == nil {
+			t.Fatalf("%q returned no command", key.String())
+		}
+		msg := extractMsg(cmd)
+		nav, ok := msg.(NavigateMsg)
+		if !ok {
+			t.Fatalf("%q produced %T, want NavigateMsg", key.String(), msg)
+		}
+		if nav.Target != StateMainDashboard {
+			t.Fatalf("%q navigated to %v, want dashboard", key.String(), nav.Target)
+		}
+		if nav.PendingTxID != sentTestTxID {
+			t.Fatalf("%q PendingTxID = %q, want %q", key.String(), nav.PendingTxID, sentTestTxID)
+		}
+	}
+}
