@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
