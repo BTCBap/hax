@@ -993,6 +993,54 @@ func TestPSBTFileBrowserLayoutStable(t *testing.T) {
 	}
 }
 
+func TestFeesHistogramStableOnTallTerminal(t *testing.T) {
+	base := feesTestModel(t)
+	base.width, base.height = 120, 40
+	base.histogramLoaded = true
+	base.histogram = []backend.FeeHistogramBin{
+		{FeeRate: 60, VSize: 2_000_000},
+		{FeeRate: 1, VSize: 500_000},
+	}
+	baseView := base.View()
+	wantHeight := requireLineCount(t, baseView)
+	wantTitle := requireTextPosition(t, baseView, "Mempool by fee rate")
+	wantHint := requireTextPosition(t, baseView, "r refresh")
+
+	states := []struct {
+		name    string
+		prepare func(FeesModel) FeesModel
+	}{
+		{"loading", func(m FeesModel) FeesModel {
+			m.histogramLoaded = false
+			m.histogram = nil
+			return m
+		}},
+		{"data", func(m FeesModel) FeesModel { return m }},
+		{"unsupported", func(m FeesModel) FeesModel {
+			m.histogramErr = backend.ErrHistogramUnsupported
+			return m
+		}},
+		{"error", func(m FeesModel) FeesModel {
+			m.histogramErr = fmt.Errorf("histogram unavailable")
+			return m
+		}},
+	}
+	for _, state := range states {
+		t.Run(state.name, func(t *testing.T) {
+			view := state.prepare(base).View()
+			if got := requireLineCount(t, view); got != wantHeight {
+				t.Fatalf("%d lines, want %d", got, wantHeight)
+			}
+			if got := requireTextPosition(t, view, "Mempool by fee rate"); got != wantTitle {
+				t.Fatalf("histogram title moved from %+v to %+v", wantTitle, got)
+			}
+			if got := requireTextPosition(t, view, "r refresh"); got != wantHint {
+				t.Fatalf("hint moved from %+v to %+v", wantHint, got)
+			}
+		})
+	}
+}
+
 func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	base := newSentTestModel(t, wallet.NetworkTestnet, 80)
 	off := newSentTestModel(t, wallet.NetworkTestnet, 80)

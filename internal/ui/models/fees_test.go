@@ -10,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
@@ -59,6 +60,134 @@ func TestFees_RendersAllTargets(t *testing.T) {
 		if !strings.Contains(view, text) {
 			t.Fatalf("fees view is missing %q:\n%s", text, view)
 		}
+	}
+}
+
+func TestFees_80x24HasNoHistogram(t *testing.T) {
+	base := feesTestModel(t)
+	base.width, base.height = 80, 24
+	plain := base.View()
+
+	withHistogram := base
+	withHistogram.histogramLoaded = true
+	withHistogram.histogram = []backend.FeeHistogramBin{{FeeRate: 60, VSize: 2_000_000}}
+	view := withHistogram.View()
+	if view != plain {
+		t.Fatalf("histogram changed the 80x24 view:\n%s", stripANSI(view))
+	}
+	for _, text := range []string{"Mempool by fee rate", ">=50", "vMB"} {
+		if strings.Contains(stripANSI(view), text) {
+			t.Fatalf("80x24 view should not show histogram text %q:\n%s", text, stripANSI(view))
+		}
+	}
+	if got := requireLineCount(t, view); got != 10 {
+		t.Fatalf("80x24 fees view has %d lines, want 10", got)
+	}
+}
+
+func TestFees_HistogramOnTallTerminal(t *testing.T) {
+	m := feesTestModel(t)
+	m.width, m.height = 120, 40
+	m.histogramLoaded = true
+	m.histogram = []backend.FeeHistogramBin{
+		{FeeRate: 60, VSize: 2_000_000},
+		{FeeRate: 30, VSize: 1_000_000},
+		{FeeRate: 1, VSize: 500_000},
+	}
+
+	dataView := m.View()
+	wantHeight := lipgloss.Height(dataView)
+	if wantHeight != 17 {
+		t.Fatalf("fees view with histogram has %d lines, want 17", wantHeight)
+	}
+	dataPlain := stripANSI(dataView)
+	for _, text := range []string{
+		"Mempool by fee rate", ">=50", "20-50", "10-20", "5-10", "2-5", "<2",
+		"2.0 vMB", "1.0 vMB", "0.5 vMB", "0.0 vMB",
+	} {
+		if !strings.Contains(dataPlain, text) {
+			t.Fatalf("histogram view is missing %q:\n%s", text, dataPlain)
+		}
+	}
+	if !strings.Contains(dataPlain, strings.Repeat("█", 24)+"      2.0 vMB") {
+		t.Fatalf("largest bucket should fill the 24-cell bar at 120 columns:\n%s", dataPlain)
+	}
+	titlePos := requireTextPosition(t, dataView, "Mempool by fee rate")
+
+	states := []struct {
+		name    string
+		prepare func(FeesModel) FeesModel
+		text    string
+	}{
+		{"loading", func(m FeesModel) FeesModel {
+			m.histogramLoaded = false
+			m.histogram = nil
+			m.histogramErr = nil
+			return m
+		}, "…"},
+		{"data", func(m FeesModel) FeesModel { return m }, "2.0 vMB"},
+		{"unsupported", func(m FeesModel) FeesModel {
+			m.histogramLoaded = true
+			m.histogramErr = backend.ErrHistogramUnsupported
+			return m
+		}, "Needs an Electrum server"},
+		{"error", func(m FeesModel) FeesModel {
+			m.histogramLoaded = true
+			m.histogramErr = fmt.Errorf("histogram unavailable")
+			return m
+		}, "histogram unavailable"},
+	}
+	for _, state := range states {
+		t.Run(state.name, func(t *testing.T) {
+			view := state.prepare(m).View()
+			if got := lipgloss.Height(view); got != wantHeight {
+				t.Fatalf("%s histogram height = %d, want %d", state.name, got, wantHeight)
+			}
+			if !strings.Contains(stripANSI(view), "Mempool by fee rate") {
+				t.Fatalf("%s state missing histogram title:\n%s", state.name, stripANSI(view))
+			}
+			if !strings.Contains(stripANSI(view), state.text) {
+				t.Fatalf("%s state missing %q:\n%s", state.name, state.text, stripANSI(view))
+			}
+			if got := requireTextPosition(t, view, "Mempool by fee rate"); got != titlePos {
+				t.Fatalf("histogram title moved from %+v to %+v", titlePos, got)
+			}
+			assertFits(t, view, 120)
+		})
+	}
+}
+
+func TestFees_FetchesHistogramWithEstimates(t *testing.T) {
+	mock := NewMockWalletManager()
+	histogramCalls := 0
+	mock.FeeHistogramFn = func() ([]backend.FeeHistogramBin, error) {
+		histogramCalls++
+		return []backend.FeeHistogramBin{{FeeRate: 60, VSize: 1_000_000}}, nil
+	}
+
+	m := NewFeesModel(mock, nil)
+	messages := collectMsgs(m.Init())
+	msg, ok := findMsgOfType[FeeHistogramMsg](messages)
+	if !ok {
+		t.Fatalf("Init did not request the histogram: %v", messages)
+	}
+	if msg.Err != nil || len(msg.Bins) != 1 {
+		t.Fatalf("unexpected histogram message: %+v", msg)
+	}
+	if histogramCalls != 1 {
+		t.Fatalf("histogram calls = %d, want 1", histogramCalls)
+	}
+
+	updated, _ := m.Update(msg)
+	got := updated.(FeesModel)
+	if !got.histogramLoaded || len(got.histogram) != 1 {
+		t.Fatalf("model did not store histogram: %+v", got.histogram)
+	}
+
+	_, refreshCmd := m.Update(keyRunes("r"))
+	_ = collectMsgs(refreshCmd)
+	if histogramCalls != 2 {
+		t.Fatalf("refresh should request the histogram once, got %d calls", histogramCalls)
 	}
 }
 

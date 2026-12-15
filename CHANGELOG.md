@@ -6,6 +6,7 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ### Added
 - Receive warns when the shown address was already used and points to a fresh one.
+- Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
 - UTXO screen: / searches coins by address, label or transaction id.
 - Send shows the amount you type with thousands separators, and pasted amounts may include separators.
 - Coins can be frozen with f while choosing coins in Send.
