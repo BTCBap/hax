@@ -1162,3 +1162,16 @@ func (m *WalletManager) GetUTXOsWithPath(accountIndex uint32) ([]UTXOWithPath, e
 func (m *WalletManager) GetFeeEstimates() (*api.FeeEstimates, error) {
 	return m.backend.GetFeeEstimates()
 }
+
+// FeeHistogram returns the mempool fee histogram from the connected backend
+// when it supports one.
+func (m *WalletManager) FeeHistogram() ([]backend.FeeHistogramBin, error) {
+	if m.backend == nil {
+		return nil, backend.ErrHistogramUnsupported
+	}
+	provider, ok := m.backend.(backend.FeeHistogramProvider)
+	if !ok {
+		return nil, backend.ErrHistogramUnsupported
+	}
+	return provider.FeeHistogram()
+}

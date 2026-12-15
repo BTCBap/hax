@@ -79,6 +79,7 @@ type WalletService interface {
 	GetUTXOs(accountIndex uint32) ([]api.UTXO, error)
 	GetCachedFeeEstimates() (*api.FeeEstimates, bool)
 	GetFeeEstimates() (*api.FeeEstimates, error)
+	FeeHistogram() ([]backend.FeeHistogramBin, error)
 	GetTotalBalanceChange() (api.Satoshi, error)
 	IsSyncing() bool
 

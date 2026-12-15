@@ -2,9 +2,14 @@ package backend
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 )
+
+// ErrHistogramUnsupported is returned when the connected backend cannot
+// provide a mempool fee histogram.
+var ErrHistogramUnsupported = errors.New("mempool fee histogram is not supported by this backend")
 
 // FeeHistogramBin is one bin of the Electrum mempool fee histogram.
 type FeeHistogramBin struct {

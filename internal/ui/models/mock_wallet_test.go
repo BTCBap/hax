@@ -79,6 +79,7 @@ type MockWalletManager struct {
 	GetUTXOsFn              func(uint32) ([]api.UTXO, error)
 	GetCachedFeeEstimatesFn func() (*api.FeeEstimates, bool)
 	GetFeeEstimatesFn       func() (*api.FeeEstimates, error)
+	FeeHistogramFn          func() ([]backend.FeeHistogramBin, error)
 	GetTotalBalanceChangeFn func() (api.Satoshi, error)
 	IsSyncingFn             func() bool
 
@@ -514,6 +515,13 @@ func (m *MockWalletManager) GetCachedFeeEstimates() (*api.FeeEstimates, bool) {
 func (m *MockWalletManager) GetFeeEstimates() (*api.FeeEstimates, error) {
 	if m.GetFeeEstimatesFn != nil {
 		return m.GetFeeEstimatesFn()
+	}
+	return nil, nil
+}
+
+func (m *MockWalletManager) FeeHistogram() ([]backend.FeeHistogramBin, error) {
+	if m.FeeHistogramFn != nil {
+		return m.FeeHistogramFn()
 	}
 	return nil, nil
 }
