@@ -87,6 +87,8 @@ type AddressesModel struct {
 
 	// stealth hides address balances.
 	stealth bool
+
+	displayUnit wallet.DisplayUnit
 }
 
 // AddressesInitMsg triggers initial load
@@ -126,6 +128,7 @@ func NewAddressesModel(walletManager WalletService, configManager *config.Config
 		table:         t,
 		viewMode:      0,
 		isActive:      true,
+		displayUnit:   loadDisplayUnit(configManager),
 	}
 }
 
@@ -155,6 +158,7 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		m.loadAddresses()
 		m.updateTable()
 		m.table.Focus()
@@ -634,19 +638,10 @@ func (m *AddressesModel) clampCursor() {
 }
 
 func (m AddressesModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 func (m AddressesModel) View() string {

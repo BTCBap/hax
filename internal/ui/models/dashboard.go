@@ -63,6 +63,8 @@ type MainDashboardModel struct {
 	// Cached sorted recent transactions (at most the 4 shown) and total count.
 	recentTxs     []api.Transaction
 	recentTxTotal int
+
+	displayUnit wallet.DisplayUnit
 }
 
 // BalanceMsg is sent when balance is fetched
@@ -84,6 +86,7 @@ func NewMainDashboardModel(walletManager WalletService, configManager *config.Co
 		// Menu cursor spring: low stiffness + low damping = visible, bouncy glide
 		cursorSpring: harmonica.NewSpring(harmonica.FPS(30), 3.5, 0.5),
 		isActive:     true,
+		displayUnit:  loadDisplayUnit(configManager),
 	}
 	if walletManager != nil {
 		m.setRecentTransactions(walletManager.GetState().Transactions)
@@ -191,6 +194,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
 		m.setRecentTransactions(state.Transactions)
 		animCmds := []tea.Cmd{m.breatheTick()}
@@ -780,22 +784,12 @@ func (m MainDashboardModel) breathingDotStyle(baseColor color.Color) lipgloss.St
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(blended.Hex()))
 }
 
-// getDisplayUnit returns the configured display unit (BIP-177)
+// getDisplayUnit returns the cached display unit (BIP-177)
 func (m MainDashboardModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	// Convert config.DisplayUnit to wallet.DisplayUnit
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 // renderNetworkBadge returns a TESTNET4 tag for test-network wallets and ""
