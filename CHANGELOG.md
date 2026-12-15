@@ -7,6 +7,9 @@ This is a lightweight project changelog, not a strict release ledger.
 ### Added
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
 
+### Changed
+- Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
+
 ### Fixed
 - Cookie file reads clean the resolved path, the cookie read is annotated for gosec, and its home-expansion test runs hermetically on Windows.
 
