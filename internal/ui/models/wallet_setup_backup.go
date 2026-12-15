@@ -148,7 +148,7 @@ func (m WalletSetupModel) viewConfirmMnemonic() string {
 	promptWidth := lipgloss.Width(styles.NormalText.Render(fmt.Sprintf("Enter word #%d:", len(words))))
 	prompt := styles.NormalText.Width(promptWidth).Render(fmt.Sprintf("Enter word #%d:", pos+1))
 	titleLine := lipgloss.JoinHorizontal(lipgloss.Center, header, "  ", progress)
-	inputBlock := lipgloss.NewStyle().Width(23).Render(prompt + "\n" + m.backupInput.View())
+	inputBlock := styles.FixedWidth(23).Render(prompt + "\n" + m.backupInput.View())
 	content := titleLine + "\n\n" + inputBlock
 	help := styles.RenderHelp(styles.HK("enter", "check"), styles.HK("esc", "show seed"), styles.HK("ctrl+s", "skip"))
 	return styles.CenterHorizontal(content+"\n\n"+help+"\n\n"+errorSlot, m.width)

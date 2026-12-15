@@ -3,6 +3,7 @@ package models
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -36,6 +37,23 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
 		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
 		"send":      func(w *MockWalletManager) screenModel { return NewSendModel(w, 0, nil) },
+		"send_complete": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 1_500_000, nil)
+			m.step = SendStepComplete
+			m.txID = sentTestTxID
+			m.recipients = []Recipient{{Address: "tb1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l", Amount: 100_000}}
+			m.estimatedFee = 141
+			return m
+		},
+		"send_complete_explorer_off": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 1_500_000, nil)
+			m.step = SendStepComplete
+			m.txID = sentTestTxID
+			m.explorerURL = "off"
+			m.recipients = []Recipient{{Address: "tb1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l", Amount: 100_000}}
+			m.estimatedFee = 141
+			return m
+		},
 		"send_hwi_devices": func(w *MockWalletManager) screenModel {
 			m := NewSendModel(w, 0, nil)
 			m.showPSBTExport = true
@@ -61,6 +79,13 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
+		"history_explorer_off": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.explorerURL = "off"
+			m.statusMsg = explorerLinksOffStatus
+			m.statusTime = time.Now()
+			return m
+		},
 		"history_speedup": func(w *MockWalletManager) screenModel {
 			return newSpeedUpHistoryLayout(w, false)
 		},
@@ -185,6 +210,14 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return m
 		},
 		"connection": func(*MockWalletManager) screenModel { return NewConnectionSetupModel(nil, false) },
+		"connection_rpc": func(*MockWalletManager) screenModel {
+			m := NewConnectionSetupModel(nil, false)
+			m.step = StepConfigureRPC
+			m.hostInput.SetValue("node.example.com")
+			m.userInput.SetValue("user")
+			m.cookieInput.SetValue("~/Library/Application Support/Bitcoin/.cookie")
+			return m
+		},
 	}
 	mocks := map[string]func() *MockWalletManager{"empty": NewMockWalletManager, "hostile": hostileMock}
 	for name, build := range builders {

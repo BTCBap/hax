@@ -428,3 +428,40 @@ func TestSettings_Init_NoAnimation(t *testing.T) {
 		t.Error("expected nil command from Init when not showing copy")
 	}
 }
+
+func TestSettings_AccountPathUsesNetworkCoinType(t *testing.T) {
+	cases := []struct {
+		name    string
+		network string
+		path    string
+		want    string
+	}{
+		{name: "mainnet", network: wallet.NetworkMainnet, path: "", want: "m/84'/0'/0'"},
+		{name: "testnet", network: wallet.NetworkTestnet, path: "", want: "m/84'/1'/0'"},
+		{name: "testnet4", network: "testnet4", path: "", want: "m/84'/1'/0'"},
+		{name: "custom", network: wallet.NetworkMainnet, path: "m/84'/0'/5'", want: "m/84'/0'/5' (custom)"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			mock := NewMockWalletManager()
+			mock.GetNetworkFn = func() string { return tc.network }
+			mock.GetAccountsFn = func() []wallet.AccountData {
+				return []wallet.AccountData{{
+					Index:                0,
+					Name:                 "Default",
+					AddressType:          "segwit_native",
+					CustomDerivationPath: tc.path,
+				}}
+			}
+
+			m := NewSettingsModel(mock, nil)
+			m.width, m.height = 80, 40
+			view := stripANSI(m.View())
+
+			if !strings.Contains(view, tc.want) {
+				t.Errorf("view does not contain %q:\n%s", tc.want, view)
+			}
+		})
+	}
+}

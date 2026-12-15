@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
@@ -235,7 +236,7 @@ func TestSendAmountLayoutStable(t *testing.T) {
 
 func TestConnectionRPCFormLayoutStable(t *testing.T) {
 	cases := []string{"", "node.example.com", "a-very-long-host-name.example.onion"}
-	var wantHost, wantUser viewPosition
+	var wantHost, wantUser, wantCookie viewPosition
 	var wantLines int
 	for i, host := range cases {
 		m := NewConnectionSetupModel(nil, false)
@@ -247,10 +248,11 @@ func TestConnectionRPCFormLayoutStable(t *testing.T) {
 		view := m.View()
 		hostLabel := requireTextPosition(t, view, "Host:")
 		userLabel := requireTextPosition(t, view, "Username:")
+		cookieLabel := requireTextPosition(t, view, "Cookie file:")
 		lines := requireLineCount(t, view)
 
 		if i == 0 {
-			wantHost, wantUser, wantLines = hostLabel, userLabel, lines
+			wantHost, wantUser, wantCookie, wantLines = hostLabel, userLabel, cookieLabel, lines
 			continue
 		}
 		if hostLabel != wantHost {
@@ -258,6 +260,9 @@ func TestConnectionRPCFormLayoutStable(t *testing.T) {
 		}
 		if userLabel != wantUser {
 			t.Fatalf("username field moved from %+v to %+v", wantUser, userLabel)
+		}
+		if cookieLabel != wantCookie {
+			t.Fatalf("cookie field moved from %+v to %+v", wantCookie, cookieLabel)
 		}
 		if lines != wantLines {
 			t.Fatalf("view has %d lines, want %d", lines, wantLines)
@@ -899,5 +904,31 @@ func TestPSBTFileBrowserLayoutStable(t *testing.T) {
 			t.Fatalf("cursor %d: helper starts at x=%d, want %d", cursor, helper.col, wantHelperCol)
 		}
 		assertFits(t, view, 80)
+	}
+}
+
+func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
+	base := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off.explorerURL = "off"
+
+	baseView := base.View()
+	offView := off.View()
+	wantLines := requireLineCount(t, baseView)
+	if got := requireLineCount(t, offView); got != wantLines {
+		t.Fatalf("explorer off view has %d lines, want %d", got, wantLines)
+	}
+	if strings.Contains(stripANSI(offView), "mempool.space") {
+		t.Fatalf("explorer off view contains mempool.space:\n%s", stripANSI(offView))
+	}
+
+	updated, _ := off.Update(keyCode(tea.KeyEnter))
+	sent := *updated.(*SendModel)
+	statusView := sent.View()
+	if got := requireLineCount(t, statusView); got != wantLines {
+		t.Fatalf("explorer off status view has %d lines, want %d", got, wantLines)
+	}
+	if !strings.Contains(stripANSI(statusView), "Explorer links are off in config") {
+		t.Fatalf("explorer off status missing:\n%s", stripANSI(statusView))
 	}
 }

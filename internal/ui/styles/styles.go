@@ -217,6 +217,40 @@ var (
 	AddressHeadStyle      lipgloss.Style
 	AddressMiddleStyle    lipgloss.Style
 	AddressSeparatorStyle lipgloss.Style
+
+	// Generic text styles extracted from inline model usage.
+	PlainStyle              lipgloss.Style
+	BoldStyle               lipgloss.Style
+	AccentTextStyle         lipgloss.Style
+	DangerTextStyle         lipgloss.Style
+	InfoTextStyle           lipgloss.Style
+	FingerprintStyle        lipgloss.Style
+	SecondaryTextStyle      lipgloss.Style
+	DimItalicStyle          lipgloss.Style
+	PageIndicatorStyle      lipgloss.Style
+	PlaceholderStyle        lipgloss.Style
+	KeyColumnStyle          lipgloss.Style
+	CosignerFieldLabelStyle lipgloss.Style
+
+	// Box styles extracted from inline model usage.
+	NetworkBadgeStyle       lipgloss.Style
+	RetrustBoxStyle         lipgloss.Style
+	VerifyAddressBoxStyle   lipgloss.Style
+	MnemonicBoxStyle        lipgloss.Style
+	ProgressBarBoxStyle     lipgloss.Style
+	HelpViewportBoxStyle    lipgloss.Style
+	SecurityWarningBoxStyle lipgloss.Style
+	ReceiveAddressBoxStyle  lipgloss.Style
+	SearchBoxStyle          lipgloss.Style
+	StepBarStyle            lipgloss.Style
+
+	// Transaction flow diagram styles.
+	TxFlowTextStyle     lipgloss.Style
+	TxFlowSelectedStyle lipgloss.Style
+	TxFlowMutedStyle    lipgloss.Style
+	TxFlowChangeStyle   lipgloss.Style
+	TxFlowFeeStyle      lipgloss.Style
+	TxFlowFeeBoldStyle  lipgloss.Style
 )
 
 func init() {
@@ -687,6 +721,90 @@ func rebuildStyles() {
 		Foreground(AddressMiddle)
 	AddressSeparatorStyle = lipgloss.NewStyle().
 		Foreground(AddressSeparator)
+
+	PlainStyle = lipgloss.NewStyle()
+	BoldStyle = lipgloss.NewStyle().
+		Bold(true)
+	AccentTextStyle = lipgloss.NewStyle().
+		Foreground(PastelOrange)
+	DangerTextStyle = lipgloss.NewStyle().
+		Foreground(PastelPink).
+		Bold(true)
+	InfoTextStyle = lipgloss.NewStyle().
+		Foreground(ElectricBlue)
+	FingerprintStyle = lipgloss.NewStyle().
+		Foreground(NeonPurple)
+	SecondaryTextStyle = lipgloss.NewStyle().
+		Foreground(TextSecondary)
+	DimItalicStyle = lipgloss.NewStyle().
+		Foreground(MediumGray).
+		Italic(true)
+	PageIndicatorStyle = lipgloss.NewStyle().
+		Foreground(PastelPurple).
+		Bold(true)
+	PlaceholderStyle = lipgloss.NewStyle().
+		Foreground(Placeholder)
+	KeyColumnStyle = lipgloss.NewStyle().
+		Foreground(PastelOrange).
+		Width(24)
+	CosignerFieldLabelStyle = lipgloss.NewStyle().
+		Width(14).
+		Foreground(ElectricBlue)
+
+	NetworkBadgeStyle = lipgloss.NewStyle().
+		Bold(true).
+		Foreground(PrimaryBg).
+		Background(Amber).
+		Padding(0, 1)
+	RetrustBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(ErrorRed).
+		Padding(0, 1)
+	VerifyAddressBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		Padding(0, 1)
+	MnemonicBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.DoubleBorder()).
+		BorderForeground(BitcoinOrange).
+		Padding(1, 2)
+	ProgressBarBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(NeonOrange).
+		Padding(1, 2).
+		MarginBottom(2)
+	HelpViewportBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(DarkGray).
+		Padding(1, 2)
+	SecurityWarningBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(PastelPink).
+		Padding(1, 2)
+	ReceiveAddressBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(PastelOrange).
+		Padding(1, 2)
+	SearchBoxStyle = lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(PastelPink).
+		Padding(0, 1)
+	StepBarStyle = lipgloss.NewStyle().
+		Padding(0, 2)
+
+	TxFlowTextStyle = lipgloss.NewStyle().
+		Foreground(TextSecondary)
+	TxFlowSelectedStyle = lipgloss.NewStyle().
+		Foreground(TxFlowAccent).
+		Bold(true)
+	TxFlowMutedStyle = lipgloss.NewStyle().
+		Foreground(TextMuted)
+	TxFlowChangeStyle = lipgloss.NewStyle().
+		Foreground(TxFlowChange)
+	TxFlowFeeStyle = lipgloss.NewStyle().
+		Foreground(TxFlowFee)
+	TxFlowFeeBoldStyle = lipgloss.NewStyle().
+		Foreground(TxFlowFee).
+		Bold(true)
 }
 
 // HelpItem represents a key-description pair in a help footer.
@@ -756,6 +874,11 @@ func RenderHelpWrapped(width int, items ...HelpItem) string {
 
 func CenterHorizontal(text string, width int) string {
 	return lipgloss.Place(width, 1, lipgloss.Center, lipgloss.Center, text)
+}
+
+// FixedWidth returns a width-only style for fixed-width layout slots.
+func FixedWidth(n int) lipgloss.Style {
+	return lipgloss.NewStyle().Width(n)
 }
 
 // ClampWidth returns the smaller of desired and available width, with a minimum of 20.
