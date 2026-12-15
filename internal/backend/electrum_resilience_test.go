@@ -132,6 +132,28 @@ func (f *fakeElectrum) dropAll() {
 	f.conns = nil
 }
 
+// setResponder adapts a handler returning a JSON error object onto setHandler.
+func (f *fakeElectrum) setResponder(fn func(method string, params []interface{}) (interface{}, map[string]interface{}, bool)) {
+	if fn == nil {
+		f.setHandler(nil)
+		return
+	}
+	f.setHandler(func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
+		result, errObj, handled := fn(method, params)
+		if errObj == nil {
+			return result, nil, handled
+		}
+		rpcErr := &fakeElectrumRPCError{}
+		if code, ok := errObj["code"].(int); ok {
+			rpcErr.Code = code
+		}
+		if msg, ok := errObj["message"].(string); ok {
+			rpcErr.Message = msg
+		}
+		return nil, rpcErr, handled
+	})
+}
+
 func (f *fakeElectrum) requestCounts() map[string]int {
 	f.reqMu.Lock()
 	defer f.reqMu.Unlock()
