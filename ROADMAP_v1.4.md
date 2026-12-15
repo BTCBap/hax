@@ -78,7 +78,7 @@ Ship the missing inspection and safety layers around the existing engine:
 | 7. Unified backup export | **Partial.** | Settings export of descriptors plus labels to an owner-only file; restore-check flow and completion moment not added. |
 | 8. UTXO upgrade | **Partial.** | Summary line (total, mempool, frozen), Value/Age/Confs/Address/Label/frozen columns, sort keys, trailing helper; script type column and filter/search not added. |
 | 9. Multi-part UR | **Not started** | |
-| 10. Fee view | **Partial.** | Fees screen (`F` from the Dashboard) with tiered estimates from the selected backend only, ETA, source label, refresh; no mempool histogram. |
+| 10. Fee view | **Done.** | Fees screen (`F` from the Dashboard) with tiered estimates from the selected backend only, ETA, source label, refresh; mempool histogram from Electrum (terminals 30+ rows). |
 | Also delivered (not in top ten) | **Done.** | Hardware-wallet on-device address verification panel (`v` in Receive/Addresses; match/mismatch with differing groups highlighted); passphrase badge on the dashboard; grey helper text right of the selected item across menus; progress percentages derived from completed steps (never 100% early, monotonic, fixed width). |
 
 ### 1.4 Also planned (P1–P2, outside the top ten)

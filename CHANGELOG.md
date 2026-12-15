@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
