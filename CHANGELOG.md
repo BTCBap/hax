@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Fixed
+- Settings shows the correct coin type (0' on mainnet) in account derivation paths.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added

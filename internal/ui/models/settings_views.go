@@ -309,12 +309,18 @@ func (m SettingsModel) renderAccountSection(account wallet.AccountData, index in
 		}
 	}
 
+	isTestnet := walletNetwork(m.walletManager) != wallet.NetworkMainnet
+	coinType := 0
+	if isTestnet {
+		coinType = 1
+	}
+
 	var infoRows []string
 
 	if isMultisig {
 		// Multisig: show cosigner count and descriptor info
 		config := m.walletManager.GetMultisigConfig()
-		derivationPath := "BIP48 (m/48'/1'/0'/script')"
+		derivationPath := fmt.Sprintf("BIP48 (m/48'/%d'/0'/script')", coinType)
 		infoRows = []string{
 			m.renderInfoRow("Type", addressTypeDisplay),
 			m.renderInfoRow("Path", derivationPath),
@@ -341,18 +347,14 @@ func (m SettingsModel) renderAccountSection(account wallet.AccountData, index in
 		if account.CustomDerivationPath != "" {
 			derivationPath = account.CustomDerivationPath + " (custom)"
 		} else {
-			purpose := "44" // Default to BIP44
+			addrType := wallet.ParseAddressTypeString(account.AddressType)
 			switch account.AddressType {
-			case "legacy":
-				purpose = "44" // BIP44
-			case "segwit_nested":
-				purpose = "49" // BIP49
-			case "segwit_native":
-				purpose = "84" // BIP84
-			case "taproot":
-				purpose = "86" // BIP86
+			case "legacy", "segwit_nested", "segwit_native", "taproot":
+			default:
+				// Match deriveAddress, which falls back to legacy for unknown types.
+				addrType = wallet.AddressTypeLegacy
 			}
-			derivationPath = fmt.Sprintf("m/%s'/1'/%d'", purpose, account.Index)
+			derivationPath = wallet.ResolveAccountPath("", addrType, isTestnet, account.Index)
 		}
 
 		infoRows = []string{
