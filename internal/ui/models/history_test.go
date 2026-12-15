@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
@@ -409,5 +410,32 @@ func TestHistory_WarnsWhenHistoryLimited(t *testing.T) {
 		if got != limited {
 			t.Errorf("limited=%v: notice shown = %v", limited, got)
 		}
+	}
+}
+
+func TestHistory_ExplorerOffShowsStatus(t *testing.T) {
+	mock := NewMockWalletManager()
+	m := NewTransactionHistoryModel(mock)
+	m.width, m.height = 80, 24
+	m.explorerURL = "off"
+	txs := sampleTransactions()
+	m.transactions = txs
+	m.filteredTransactions = txs
+	m.loading = false
+
+	model, _ := m.Update(keyCode(tea.KeyEnter))
+	h, ok := model.(TransactionHistoryModel)
+	if !ok {
+		if ptr, okPtr := model.(*TransactionHistoryModel); okPtr {
+			h = *ptr
+			ok = true
+		}
+	}
+	if !ok {
+		t.Fatalf("update returned %T", model)
+	}
+	view := ansi.Strip(h.View())
+	if !strings.Contains(view, "Explorer links are off in config") {
+		t.Fatalf("open key did not show explorer-off status:\n%s", view)
 	}
 }

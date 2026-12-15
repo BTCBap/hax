@@ -10,6 +10,7 @@ import (
 
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/fsutil"
+	"github.com/BTCBap/hax/internal/wallet"
 )
 
 // maxConfigSize bounds config.json so a corrupt or hostile file cannot
@@ -38,6 +39,10 @@ type AppConfig struct {
 	AutoLockMinutes int `json:"auto_lock_minutes,omitempty"`
 	// StealthMode hides balances and amounts on balance screens.
 	StealthMode bool `json:"stealth_mode,omitempty"`
+	// ExplorerURL configures the block explorer link: empty uses the default,
+	// "off" disables explorer links, and any other value is a URL template
+	// containing {txid}.
+	ExplorerURL string `json:"explorer_url,omitempty"`
 }
 
 // DefaultAutoLockMinutes is the idle timeout used when none is configured.
@@ -181,6 +186,15 @@ func (cm *ConfigManager) Validate(config *AppConfig) *ValidationResult {
 		result.Errors = append(result.Errors, ValidationError{
 			Field:   "version",
 			Message: "Invalid version number",
+		})
+	}
+
+	if config.ExplorerURL != "" && config.ExplorerURL != "off" &&
+		!wallet.ValidExplorerURLTemplate(config.ExplorerURL) {
+		result.Valid = false
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "explorer_url",
+			Message: "Invalid explorer_url: must start with https:// or http:// and contain {txid}",
 		})
 	}
 
