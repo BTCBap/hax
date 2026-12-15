@@ -295,3 +295,131 @@ func TestDashboard_RecentTransactionsCachedAndRefreshed(t *testing.T) {
 		t.Fatalf("after StateChangedMsg: total=%d txs=%v", m.recentTxTotal, m.recentTxs)
 	}
 }
+
+func pendingDashboardTxs() []api.Transaction {
+	return []api.Transaction{
+		{TxID: "p1", Status: api.Status{Confirmed: false}},
+		{TxID: "p2", Status: api.Status{Confirmed: false}},
+	}
+}
+
+func dashboardWithTransactions(w *MockWalletManager, width, height int, txs []api.Transaction) MainDashboardModel {
+	state := wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Balance:      100000,
+		BlockHeight:  100,
+		Transactions: txs,
+	}
+	w.GetStateFn = func() wallet.WalletStateSnapshot { return state }
+	m := NewMainDashboardModel(w, nil)
+	m.width, m.height = width, height
+	m.loading = false
+	return m
+}
+
+func TestDashboard_PendingHeaderChip(t *testing.T) {
+	confirmed := api.Transaction{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 100}}
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			zero := dashboardWithTransactions(NewMockWalletManager(), size.w, size.h,
+				[]api.Transaction{confirmed})
+			twoTxs := append([]api.Transaction{confirmed}, pendingDashboardTxs()...)
+			two := dashboardWithTransactions(NewMockWalletManager(), size.w, size.h, twoTxs)
+
+			zeroView := zero.View()
+			twoView := two.View()
+			zeroPlain := stripANSI(zeroView)
+			twoPlain := stripANSI(twoView)
+
+			if strings.Contains(zeroPlain, "pending") {
+				t.Fatalf("zero pending view shows a pending label:\n%s", zeroPlain)
+			}
+			if !strings.Contains(twoPlain, "○ 2 pending") {
+				t.Fatalf("two pending view missing header chip:\n%s", twoPlain)
+			}
+			if got, want := requireLineCount(t, twoView), requireLineCount(t, zeroView); got != want {
+				t.Fatalf("pending header changed line count from %d to %d", want, got)
+			}
+			assertFits(t, twoView, size.w)
+
+			stealth := two
+			stealth.stealth = true
+			stealthPlain := stripANSI(stealth.View())
+			if !strings.Contains(stealthPlain, "○ 2 pending") {
+				t.Fatalf("stealth hides the pending count:\n%s", stealthPlain)
+			}
+			if strings.Contains(stealthPlain, "0.00100000") || strings.Contains(stealthPlain, "₿") {
+				t.Fatalf("stealth shows amounts:\n%s", stealthPlain)
+			}
+		})
+	}
+}
+
+func TestDashboard_PendingLandingHighlight(t *testing.T) {
+	txs := []api.Transaction{
+		{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 100}},
+		{TxID: "p1", Status: api.Status{Confirmed: false}},
+		{TxID: "p2", Status: api.Status{Confirmed: false}},
+	}
+	state := wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Balance:      100000,
+		BlockHeight:  100,
+		Transactions: txs,
+	}
+	mock := NewMockWalletManager()
+	mock.GetStateFn = func() wallet.WalletStateSnapshot { return state }
+	m := NewMainDashboardModel(mock, nil)
+	m.width, m.height = 120, 40
+	m.loading = false
+
+	baseRaw := m.View()
+	hl := m.highlightPendingTx("p1")
+	if got := hl.pendingHighlightRow(len(hl.recentTxs)); got != 1 {
+		t.Fatalf("highlight row = %d, want 1 (the broadcast tx)", got)
+	}
+	if got := m.highlightPendingTx("missing").pendingHighlightRow(len(m.recentTxs)); got != 0 {
+		t.Fatalf("fallback highlight row = %d, want 0 (first pending)", got)
+	}
+
+	hlRaw := hl.View()
+	if stripANSI(hlRaw) != stripANSI(baseRaw) {
+		t.Fatalf("highlight changed row text:\nbase:\n%s\nhighlighted:\n%s",
+			stripANSI(baseRaw), stripANSI(hlRaw))
+	}
+	if hlRaw == baseRaw {
+		t.Fatal("highlight did not style any row")
+	}
+	baseLines := strings.Split(baseRaw, "\n")
+	hlLines := strings.Split(hlRaw, "\n")
+	changed := 0
+	for i := range hlLines {
+		if hlLines[i] != baseLines[i] {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("highlight changed %d rows, want 1", changed)
+	}
+
+	cleared, _ := hl.Update(keyRune('x'))
+	dash := cleared.(MainDashboardModel)
+	if dash.highlightPendingTxID != "" {
+		t.Fatal("key press did not clear the landing highlight")
+	}
+	if dash.View() != baseRaw {
+		t.Fatal("cleared highlight view differs from baseline")
+	}
+
+	synced, _ := hl.Update(StateChangedMsg{State: state})
+	dash = synced.(MainDashboardModel)
+	if dash.highlightPendingTxID != "" {
+		t.Fatal("sync did not clear the landing highlight")
+	}
+	if dash.View() != baseRaw {
+		t.Fatal("post-sync highlight view differs from baseline")
+	}
+}
