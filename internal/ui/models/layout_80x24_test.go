@@ -357,6 +357,55 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"help":  func(w *MockWalletManager) screenModel { return NewHelpModel(w) },
 		"setup": func(w *MockWalletManager) screenModel { return NewWalletSetupModel(w, nil) },
+		"setup_restore_method": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepRestoreChooseMethod
+			m.cursor = 2
+			return m
+		},
+		"setup_descriptor_import": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportDescriptor
+			m.descriptorInput.SetValue("wpkh([73c5da0a/84h/0h/0h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g/0/*)")
+			return m
+		},
+		"setup_descriptor_import_error": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportDescriptor
+			m.descriptorInput.SetValue("wpkh([73c5da0a/84h/0h/0h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g/0/*)")
+			m.err = fmt.Errorf("This descriptor is for mainnet, but you chose Testnet4. Go back to change the network, or paste a testnet4 descriptor.")
+			return m
+		},
+		"setup_descriptor_review_single": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportReview
+			m.network = wallet.NetworkMainnet
+			m.parsedSingleSig = &wallet.SingleSigDescriptorConfig{
+				Fingerprint: "73c5da0a",
+				KeyOrigin:   "73c5da0a/84h/0h/0h",
+				Xpub:        "xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g",
+				AddressType: wallet.AddressTypeSegWitNative,
+			}
+			m.descriptorFirstAddress = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+			m.descriptorWarnings = []string{"a very long warning that must be truncated to fit inside the terminal width without wrapping or overflowing"}
+			return m
+		},
+		"setup_descriptor_review_multisig": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportReview
+			m.network = wallet.NetworkTestnet
+			m.descriptorIsMultisig = true
+			m.parsedDescriptor = &wallet.MultisigWalletConfig{
+				M: 2, N: 4, ScriptType: int(wallet.MultisigNativeSegwit),
+				Cosigners: []wallet.MultisigCosignerConfig{
+					{Fingerprint: "73c5da0a", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"},
+					{Fingerprint: "a1b2c3d4", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1N"},
+					{Fingerprint: "cafebabe", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1P"},
+					{Fingerprint: "deadbeef", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1Q"},
+				},
+			}
+			return m
+		},
 		"setup_hwi_devices": func(w *MockWalletManager) screenModel {
 			m := NewWalletSetupModel(w, nil)
 			m.step = StepHardwareWalletConnect

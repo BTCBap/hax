@@ -1067,6 +1067,54 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+// Descriptor review reserves fixed rows for derivation, first address, the
+// watch-only note and warnings so switching between single-sig and multisig,
+// or having warnings or not, never changes the screen height.
+func TestDescriptorImportReviewLayoutStable(t *testing.T) {
+	variants := func(t *testing.T) []struct {
+		name       string
+		network    string
+		descriptor string
+	} {
+		t.Helper()
+		return []struct {
+			name       string
+			network    string
+			descriptor string
+		}{
+			{"single mainnet no warnings", wallet.NetworkMainnet, singleSigDescriptorForTest(t, wallet.NetworkMainnet, true)},
+			{"single mainnet warnings", wallet.NetworkMainnet, bareSingleSigDescriptorForTest(t, wallet.NetworkMainnet)},
+			{"single testnet", wallet.NetworkTestnet, singleSigDescriptorForTest(t, wallet.NetworkTestnet, true)},
+			{"multisig mainnet no warnings", wallet.NetworkMainnet, multisigDescriptorForTest(t, wallet.NetworkMainnet, true)},
+			{"multisig testnet warnings", wallet.NetworkTestnet, multisigDescriptorForTest(t, wallet.NetworkTestnet, false)},
+		}
+	}
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			wantLines := 0
+			for _, tc := range variants(t) {
+				m := descriptorImportModel(t, size.w, size.h, tc.network, tc.descriptor)
+				if m.step != StepMultisigImportReview {
+					t.Fatalf("%s: step = %v (err=%v), want review", tc.name, m.step, m.err)
+				}
+				view := m.View()
+				assertFits(t, view, size.w)
+				lines := requireLineCount(t, view)
+				if wantLines == 0 {
+					wantLines = lines
+					continue
+				}
+				if lines != wantLines {
+					t.Fatalf("%s: view has %d lines, want %d", tc.name, lines, wantLines)
+				}
+			}
+		})
+	}
+}
+
 func TestSettingsDescriptorMenuLayoutStableAcrossAccounts(t *testing.T) {
 	descriptor := "wpkh([0f056943/84h/1h/0h]" + testXpub + "/<0;1>/*)#8f3a2b1c"
 	for _, size := range [][2]int{{80, 24}, {120, 40}} {

@@ -26,6 +26,7 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ### Changed
 - Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
+- Importing a descriptor checks its network before asking for a name and password, and the review shows the derivation path and first address to compare with your other wallet.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
 - History search, the Dashboard and the UTXOs screen are faster on large wallets, with the History search keystroke ~17x faster, the Dashboard view ~2.6x faster and the UTXO view ~1.4x faster with 61% fewer allocations.
