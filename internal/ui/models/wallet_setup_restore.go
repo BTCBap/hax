@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/BTCBap/hax/internal/ui/styles"
@@ -16,11 +17,11 @@ func (m WalletSetupModel) viewRestoreChooseMethod() string {
 	options := []choiceOption{
 		{name: "From Seed Phrase", desc: "Single-sig wallet from 12/24 word seed"},
 		{name: "Import Multisig (Manual)", desc: "Enter cosigner xpubs one by one"},
-		{name: "Import from Descriptor", desc: "Single-sig or multisig from Sparrow/Coldcard"},
+		{name: "Import from Descriptor", desc: "Watch-only wallet from a Sparrow, Coldcard or Core descriptor"},
 		{name: "From Wallet File", desc: "Open existing .wallet file"},
 	}
 
-	menu := renderChoiceMenu(options, m.cursor)
+	menu := renderChoiceMenuFit(options, m.cursor, m.width)
 
 	help := styles.RenderHelp(
 		styles.HK("↑/↓", "navigate"),
@@ -200,7 +201,7 @@ func (m WalletSetupModel) viewMultisigImportDescriptor() string {
 
 	info := styles.DimText.Render(
 		"Paste output descriptor from Sparrow, Coldcard, or other wallets.\n" +
-			"Supports single-sig (wpkh, tr) and multisig (wsh(sortedmulti/multi)).")
+			"Creates a watch-only wallet (no seed). Supports single-sig and multisig.")
 
 	help := styles.RenderHelp(styles.HK("enter", "import"), styles.HK("esc", "back"))
 
@@ -212,13 +213,81 @@ func (m WalletSetupModel) viewMultisigImportDescriptor() string {
 	return styles.CenterHorizontal(content, m.width)
 }
 
+const (
+	descriptorReviewDetailLines      = 5
+	descriptorReviewWarningLines     = 3
+	descriptorReviewVisibleCosigners = 3
+)
+
+// descriptorDerivationPath formats a stored key origin as a display path,
+// dropping the master fingerprint and using apostrophe hardened markers.
+func descriptorDerivationPath(keyOrigin string) string {
+	parts := strings.Split(keyOrigin, "/")
+	if len(parts) < 2 {
+		return "unknown"
+	}
+	var b strings.Builder
+	b.WriteString("m")
+	for _, part := range parts[1:] {
+		if part == "" {
+			continue
+		}
+		b.WriteByte('/')
+		if strings.HasSuffix(part, "h") || strings.HasSuffix(part, "H") {
+			b.WriteString(part[:len(part)-1])
+			b.WriteByte('\'')
+		} else {
+			b.WriteString(part)
+		}
+	}
+	if b.Len() <= 2 {
+		return "unknown"
+	}
+	return b.String()
+}
+
+func renderDescriptorReviewField(label, value string, width int) string {
+	if width <= 0 {
+		width = 80
+	}
+	available := width - lipgloss.Width(label)
+	if available < 1 {
+		available = 1
+	}
+	return styles.BoldText.Render(label) + truncateDisplay(sanitizeLine(value), available)
+}
+
+func renderDescriptorReviewCosigner(index int, cs wallet.MultisigCosignerConfig, width int) string {
+	fp := cs.Fingerprint
+	if fp == "" {
+		fp = "unknown"
+	}
+	xpubShort := cs.Xpub
+	if len(xpubShort) > 30 {
+		xpubShort = xpubShort[:15] + "..." + xpubShort[len(xpubShort)-15:]
+	}
+	return truncateDisplay(fmt.Sprintf("  %d. [%s] %s", index+1, fp, xpubShort), width)
+}
+
 func (m WalletSetupModel) viewMultisigImportReview() string {
 	title := styles.TitleStyle.Render("Review Imported Descriptor")
+	network := m.network
+	if network == "" {
+		network = wallet.NetworkMainnet
+	}
+	if badge := renderNetworkBadge(network); badge != "" {
+		title += "  " + badge
+	}
 
-	var summary, details string
+	lineWidth := m.width
+	if lineWidth <= 0 {
+		lineWidth = 80
+	}
+
+	summaryLines := make([]string, 3)
+	details := make([]string, descriptorReviewDetailLines)
 
 	if m.descriptorIsMultisig && m.parsedDescriptor != nil {
-		// Multisig descriptor
 		config := m.parsedDescriptor
 
 		var scriptTypeName string
@@ -233,25 +302,25 @@ func (m WalletSetupModel) viewMultisigImportReview() string {
 			scriptTypeName = "Unknown"
 		}
 
-		summary = styles.InfoBoxStyle.Render(
-			styles.BoldText.Render("Type: ") + fmt.Sprintf("%d-of-%d Multisig\n", config.M, config.N) +
-				styles.BoldText.Render("Script: ") + scriptTypeName)
+		summaryLines[0] = styles.BoldText.Render("Type: ") + fmt.Sprintf("%d-of-%d Multisig", config.M, config.N)
+		summaryLines[1] = styles.BoldText.Render("Script: ") + scriptTypeName
+		summaryLines[2] = styles.BoldText.Render("Cosigners: ") + fmt.Sprintf("%d", config.N)
 
-		details = styles.BoldText.Render("Cosigners:") + "\n"
-		for i, cs := range config.Cosigners {
-			fp := cs.Fingerprint
-			if fp == "" {
-				fp = "unknown"
-			}
-			xpubShort := cs.Xpub
-			if len(xpubShort) > 30 {
-				xpubShort = xpubShort[:15] + "..." + xpubShort[len(xpubShort)-15:]
-			}
-			details += fmt.Sprintf("  %d. [%s] %s\n", i+1, fp, xpubShort)
+		details[0] = styles.BoldText.Render("Cosigners:")
+		shownCosigners := len(config.Cosigners)
+		if shownCosigners > descriptorReviewVisibleCosigners {
+			shownCosigners = descriptorReviewVisibleCosigners - 1
 		}
+		for i := 0; i < shownCosigners && i < descriptorReviewVisibleCosigners; i++ {
+			details[i+1] = renderDescriptorReviewCosigner(i, config.Cosigners[i], lineWidth)
+		}
+		if len(config.Cosigners) > descriptorReviewVisibleCosigners {
+			details[descriptorReviewVisibleCosigners] = fmt.Sprintf("  … and %d more",
+				len(config.Cosigners)-shownCosigners)
+		}
+		details[descriptorReviewDetailLines-1] = renderDescriptorReviewField("First address: ", "", lineWidth)
 
 	} else if m.parsedSingleSig != nil {
-		// Single-sig descriptor
 		cfg := m.parsedSingleSig
 
 		var addrTypeName string
@@ -278,37 +347,46 @@ func (m WalletSetupModel) viewMultisigImportReview() string {
 			xpubShort = xpubShort[:20] + "..." + xpubShort[len(xpubShort)-20:]
 		}
 
-		summary = styles.InfoBoxStyle.Render(
-			styles.BoldText.Render("Type: ") + "Single-sig (Watch-only)\n" +
-				styles.BoldText.Render("Script: ") + addrTypeName + "\n" +
-				styles.BoldText.Render("Fingerprint: ") + fp)
+		summaryLines[0] = styles.BoldText.Render("Type: ") + "Single-sig (Watch-only)"
+		summaryLines[1] = styles.BoldText.Render("Script: ") + addrTypeName
+		summaryLines[2] = styles.BoldText.Render("Fingerprint: ") + fp
 
-		details = styles.BoldText.Render("Xpub: ") + xpubShort + "\n"
-		if cfg.KeyOrigin != "" {
-			details += styles.BoldText.Render("Key Origin: ") + "[" + cfg.KeyOrigin + "]\n"
-		}
+		details[0] = renderDescriptorReviewField("Xpub: ", xpubShort, lineWidth)
+		details[1] = renderDescriptorReviewField("Derivation: ", descriptorDerivationPath(cfg.KeyOrigin), lineWidth)
+		details[2] = renderDescriptorReviewField("First address: ", m.descriptorFirstAddress, lineWidth)
 
 	} else {
 		return styles.CenterHorizontal(title+"\n\nNo descriptor parsed", m.width)
 	}
 
-	// Show warnings if any
-	var warningsSection string
+	warningsSection := make([]string, descriptorReviewWarningLines)
 	if len(m.descriptorWarnings) > 0 {
-		warningsSection = styles.WarningText.Render("Warnings:") + "\n"
-		for _, w := range m.descriptorWarnings {
-			warningsSection += styles.DimText.Render("  • "+w) + "\n"
+		warningsSection[0] = styles.WarningText.Render("Warnings:")
+		maxWarnings := descriptorReviewWarningLines - 1
+		shown := len(m.descriptorWarnings)
+		if shown > maxWarnings {
+			shown = maxWarnings - 1
 		}
-		warningsSection += "\n"
+		for i := 0; i < shown; i++ {
+			text := strings.Join(strings.Fields(sanitizeLine(m.descriptorWarnings[i])), " ")
+			warningsSection[i+1] = styles.DimText.Render(truncateDisplay("  • "+text, lineWidth))
+		}
+		if len(m.descriptorWarnings) > maxWarnings {
+			remaining := len(m.descriptorWarnings) - shown
+			warningsSection[maxWarnings] = styles.DimText.Render(
+				truncateDisplay(fmt.Sprintf("  • … and %d more warnings", remaining), lineWidth))
+		}
 	}
 
+	note := styles.DimText.Render(truncateDisplay("Watch-only: no seed phrase is stored, signing needs your device.", lineWidth))
 	instructions := styles.NormalText.Render("Wallet name:")
 	help := styles.RenderHelp(styles.HK("enter", "create wallet"), styles.HK("esc", "back"))
 
 	content := title + "\n\n" +
-		summary + "\n\n" +
-		details + "\n" +
-		warningsSection +
+		styles.InfoBoxStyle.Render(strings.Join(summaryLines, "\n")) + "\n\n" +
+		strings.Join(details, "\n") + "\n" +
+		note + "\n\n" +
+		strings.Join(warningsSection, "\n") + "\n\n" +
 		renderFormField(instructions, m.nameInput) + "\n\n" +
 		help
 

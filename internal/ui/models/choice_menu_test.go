@@ -71,7 +71,7 @@ func TestChoiceMenusKeepRowsInPlace(t *testing.T) {
 			options: []choiceOption{
 				{name: "From Seed Phrase", desc: "Single-sig wallet from 12/24 word seed"},
 				{name: "Import Multisig (Manual)", desc: "Enter cosigner xpubs one by one"},
-				{name: "Import from Descriptor", desc: "Single-sig or multisig from Sparrow/Coldcard"},
+				{name: "Import from Descriptor", desc: "Watch-only wallet from a Sparrow, Coldcard or Core descriptor"},
 				{name: "From Wallet File", desc: "Open existing .wallet file"},
 			},
 		},

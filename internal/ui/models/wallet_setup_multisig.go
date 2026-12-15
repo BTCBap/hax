@@ -715,6 +715,23 @@ func (m WalletSetupModel) getXpubFromHWI(device wallet.HardwareDevice) tea.Cmd {
 	}
 }
 
+// descriptorNetworkMismatchError explains that a pasted descriptor belongs
+// to a different network than the one chosen during onboarding.
+func descriptorNetworkMismatchError(descriptorNetwork, chosenNetwork string) error {
+	descriptorLabel := "testnet"
+	if descriptorNetwork == wallet.NetworkMainnet {
+		descriptorLabel = "mainnet"
+	}
+	chosenLabel := "Testnet4"
+	wantedLabel := "testnet4"
+	if chosenNetwork == wallet.NetworkMainnet {
+		chosenLabel = "Mainnet"
+		wantedLabel = "mainnet"
+	}
+	return fmt.Errorf("This descriptor is for %s, but you chose %s. Go back to change the network, or paste a %s descriptor.",
+		descriptorLabel, chosenLabel, wantedLabel)
+}
+
 func (m WalletSetupModel) handleMultisigImportDescriptor(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	var cmd tea.Cmd
 
@@ -732,10 +749,15 @@ func (m WalletSetupModel) handleMultisigImportDescriptor(msg tea.KeyPressMsg) (s
 			m.err = err
 			return m, nil
 		}
+		if result.Network != "" && result.Network != m.network {
+			m.err = descriptorNetworkMismatchError(result.Network, m.network)
+			return m, nil
+		}
 
 		// Store parsed data
 		m.descriptorWarnings = result.Warnings
 		m.descriptorIsMultisig = result.IsMultisig
+		m.descriptorFirstAddress = ""
 		m.err = nil
 
 		if result.IsMultisig {
@@ -755,6 +777,9 @@ func (m WalletSetupModel) handleMultisigImportDescriptor(msg tea.KeyPressMsg) (s
 			m.selectedScriptType = result.SingleSigConfig.AddressType
 			m.hwDerivedXpub = result.SingleSigConfig.Xpub
 			m.hwFingerprint = result.SingleSigConfig.Fingerprint
+			if address, addrErr := result.FirstReceiveAddress(m.network); addrErr == nil {
+				m.descriptorFirstAddress = address
+			}
 		}
 
 		// Move to review step
@@ -768,6 +793,7 @@ func (m WalletSetupModel) handleMultisigImportDescriptor(msg tea.KeyPressMsg) (s
 		m.parsedDescriptor = nil
 		m.parsedSingleSig = nil
 		m.descriptorWarnings = nil
+		m.descriptorFirstAddress = ""
 		m.err = nil
 		return m, nil
 
