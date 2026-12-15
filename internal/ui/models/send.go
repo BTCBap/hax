@@ -131,8 +131,7 @@ type SendModel struct {
 	utxoSelected []bool // Track which UTXOs are selected
 
 	// Status feedback state (for copy, sign, import, save actions)
-	showCopied bool
-	copiedTime time.Time
+	copyStatus
 	lastAction string // "copied", "signed", "imported", "saved"
 
 	// PSBT export state
@@ -709,8 +708,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			// Successfully saved PSBT to file
 			m.psbtFilePath = msg.FilePath
 			m.psbtExportErr = nil
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "saved"
 		} else if msg.Operation == "import" {
 			// Successfully loaded PSBT from file
@@ -720,8 +718,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.psbtImported = true
 			m.psbtSigsAdded = msg.SigsAdded
 			m.psbtExportErr = nil
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "imported"
 
 			// Update fee from imported PSBT (calculated in ImportPSBTFromBase64)
@@ -785,8 +782,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				m.setPSBTResult(result)
 				// Update fee from PSBT (in case it wasn't set earlier)
 				m.estimatedFee = result.Fee
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "signed"
 				m.psbtExportErr = nil
 			}
@@ -802,7 +798,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case TickMsg:
 		// Handle "copied" animation timeout
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 			m.lastAction = ""
 		}

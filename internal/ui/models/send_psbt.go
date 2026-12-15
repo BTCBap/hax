@@ -653,7 +653,7 @@ func (m SendModel) buildPSBTExportScrollable() (string, string, string) {
 
 	// Show status indicator based on last action
 	statusIndicator := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		switch m.lastAction {
 		case "saved":
 			statusIndicator = styles.SuccessBoxStyle.Render("✓ Saved to: " + m.psbtFilePath)
@@ -986,7 +986,7 @@ func (m SendModel) viewRawHexExport() string {
 
 	// Show "copied" indicator
 	copiedIndicator := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copiedIndicator = "\n" + styles.SuccessBoxStyle.Render("✓ Copied to clipboard!")
 	}
 

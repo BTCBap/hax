@@ -79,44 +79,19 @@ func (m SendModel) findMatchingDevice(devices []wallet.HardwareDevice) int {
 }
 
 func (m SendModel) viewHWIDeviceSelection() string {
-	header := styles.TitleStyle.Render("🔌 Hardware Wallet Signing")
-	subtitle := styles.SubtitleStyle.Render("Select device to sign with (via HWI)")
-
-	var content strings.Builder
-
-	// Show loading indicator
-	if m.loading {
-		content.WriteString(m.spinner.View() + " Detecting hardware wallets...\n")
-	} else if m.hwiError != nil {
-		content.WriteString(styles.RenderErrorBox("⚠ "+m.hwiError.Error(), panelContentWidth(m.width)) + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(hwiErrorHints(m.hwiError)))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else if len(m.hwiDevices) == 0 {
-		content.WriteString(styles.DimText.Render("No hardware wallets detected.") + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(wallet.DeviceConnectionHints()))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else {
-		content.WriteString(styles.NormalText.Render("Connected devices:") + "\n\n")
-		content.WriteString(renderDeviceMenuFit(hardwareDeviceChoices(m.hwiDevices),
-			m.selectedHWDevice, panelContentWidth(m.width)))
-	}
-
-	// Instructions
-	instructions := styles.DimText.Render(
-		"\nThe device will prompt you to confirm the transaction.\n" +
-			"Review all details on your hardware wallet screen.")
-
-	help := styles.RenderHelp(
-		styles.HK("↑/↓", "select"),
-		styles.HK("enter", "sign"),
-		styles.HK("r", "retry"),
-		styles.HK("esc", "back"),
+	return renderHWIDevicePanel(
+		"🔌 Hardware Wallet Signing",
+		"Select device to sign with (via HWI)",
+		"\nThe device will prompt you to confirm the transaction.\n"+
+			"Review all details on your hardware wallet screen.",
+		"sign",
+		m.loading,
+		m.spinner,
+		m.hwiError,
+		m.hwiDevices,
+		m.selectedHWDevice,
+		m.width, m.height,
 	)
-
-	return centeredPanel(header+"\n"+subtitle+"\n\n"+
-		content.String()+
-		instructions+"\n\n"+
-		help, m.width, m.height)
 }
 
 // renderHWITroubleshootingHints formats troubleshooting hints as a bulleted list

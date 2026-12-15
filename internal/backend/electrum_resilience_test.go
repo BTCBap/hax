@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// fakeElectrumRPCError is an Electrum JSON-RPC error response.
+type fakeElectrumRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
 // fakeElectrum is a minimal TCP Electrum server. Each accepted connection
 // answers server.version, server.ping, headers and scripthash subscribe.
 type fakeElectrum struct {
@@ -25,7 +31,15 @@ type fakeElectrum struct {
 
 	reqMu   sync.Mutex
 	counts  map[string]int
-	handler func(method string, params []interface{}) (result interface{}, errObj map[string]interface{}, handled bool)
+	handler func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)
+}
+
+// setHandler installs a custom method handler. Returning handled=false falls
+// back to the built-in responses.
+func (f *fakeElectrum) setHandler(fn func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)) {
+	f.reqMu.Lock()
+	f.handler = fn
+	f.reqMu.Unlock()
 }
 
 func newFakeElectrum(t *testing.T) *fakeElectrum {
@@ -81,21 +95,10 @@ func (f *fakeElectrum) handle(c net.Conn) {
 		handler := f.handler
 		f.reqMu.Unlock()
 		var result interface{}
-		var errObj map[string]interface{}
+		var rpcErr *fakeElectrumRPCError
 		handled := false
 		if handler != nil {
-			result, errObj, handled = handler(req.Method, req.Params)
-		}
-		if handled {
-			resp := map[string]interface{}{"jsonrpc": "2.0", "id": req.ID}
-			if errObj != nil {
-				resp["error"] = errObj
-			} else {
-				resp["result"] = result
-			}
-			out, _ := json.Marshal(resp)
-			_, _ = c.Write(append(out, '\n'))
-			continue
+			result, rpcErr, handled = handler(req.Method, req.Params)
 		}
 		if !handled {
 			switch req.Method {
@@ -110,7 +113,12 @@ func (f *fakeElectrum) handle(c net.Conn) {
 				result = f.status.Load().(string)
 			}
 		}
-		out, _ := json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		var out []byte
+		if rpcErr != nil {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "error": rpcErr})
+		} else {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		}
 		_, _ = c.Write(append(out, '\n'))
 	}
 }
@@ -124,22 +132,26 @@ func (f *fakeElectrum) dropAll() {
 	f.conns = nil
 }
 
-func (f *fakeElectrum) setHandler(h func(method string, params []interface{}) (interface{}, bool)) {
-	if h == nil {
-		f.setResponder(nil)
+// setResponder adapts a handler returning a JSON error object onto setHandler.
+func (f *fakeElectrum) setResponder(fn func(method string, params []interface{}) (interface{}, map[string]interface{}, bool)) {
+	if fn == nil {
+		f.setHandler(nil)
 		return
 	}
-	f.setResponder(func(method string, params []interface{}) (interface{}, map[string]interface{}, bool) {
-		result, handled := h(method, params)
-		return result, nil, handled
+	f.setHandler(func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
+		result, errObj, handled := fn(method, params)
+		if errObj == nil {
+			return result, nil, handled
+		}
+		rpcErr := &fakeElectrumRPCError{}
+		if code, ok := errObj["code"].(int); ok {
+			rpcErr.Code = code
+		}
+		if msg, ok := errObj["message"].(string); ok {
+			rpcErr.Message = msg
+		}
+		return nil, rpcErr, handled
 	})
-}
-
-// setResponder installs a handler consulted before the default replies.
-func (f *fakeElectrum) setResponder(fn func(method string, params []interface{}) (interface{}, map[string]interface{}, bool)) {
-	f.reqMu.Lock()
-	f.handler = fn
-	f.reqMu.Unlock()
 }
 
 func (f *fakeElectrum) requestCounts() map[string]int {
