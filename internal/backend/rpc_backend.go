@@ -120,8 +120,9 @@ func readCookieFile(path string) (string, string, error) {
 		}
 		resolved = filepath.Join(home, path[2:])
 	}
+	resolved = filepath.Clean(resolved)
 
-	f, err := os.Open(resolved)
+	f, err := os.Open(resolved) //nolint:gosec // G304: path is the user's cookie_file setting
 	if err != nil {
 		return fail(err)
 	}
