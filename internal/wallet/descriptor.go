@@ -507,6 +507,9 @@ func addrTypeToURScript(addrType AddressType) string {
 // DescriptorParseResult holds the result of parsing any output descriptor
 type DescriptorParseResult struct {
 	IsMultisig bool
+	// Network is the network family of the descriptor's extended keys
+	// ("mainnet" or "testnet").
+	Network string
 	// For multisig
 	MultisigConfig *MultisigWalletConfig
 	// For single-sig
@@ -541,6 +544,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, "no checksum provided")
 	}
 
+	network := descriptorNetwork(ast.Top)
 	switch ast.Top.(type) {
 	case *WSHMultiNode, *ShWSHMultiNode, *ShMultiNode:
 		config, msWarnings, err := parseMultisigDescriptor(descriptor)
@@ -550,6 +554,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, msWarnings...)
 		return &DescriptorParseResult{
 			IsMultisig:     true,
+			Network:        network,
 			MultisigConfig: config,
 			Warnings:       warnings,
 		}, nil
@@ -561,12 +566,85 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, ssWarnings...)
 		return &DescriptorParseResult{
 			IsMultisig:      false,
+			Network:         network,
 			SingleSigConfig: config,
 			Warnings:        warnings,
 		}, nil
 	default:
 		return nil, fmt.Errorf("unrecognized descriptor format: expected wpkh(...), sh(wpkh(...)), tr(...), pkh(...), or multisig variant")
 	}
+}
+
+// descriptorNetwork returns the network family of the first key in a parsed
+// descriptor AST. The parser guarantees every key in a descriptor shares one
+// network family.
+func descriptorNetwork(top Node) string {
+	switch n := top.(type) {
+	case *PKHNode:
+		return n.Key.Network
+	case *WPKHNode:
+		return n.Key.Network
+	case *SHWPKHNode:
+		return n.Key.Network
+	case *TRNode:
+		return n.Key.Network
+	case *WSHMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	case *ShWSHMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	case *ShMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	default:
+		return ""
+	}
+}
+
+func firstDescriptorKeyNetwork(keys []Key) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	return keys[0].Network
+}
+
+// FirstReceiveAddress derives the first receive address (change 0, index 0)
+// for the parsed descriptor on network. It returns the address a watch-only
+// wallet created from the descriptor will show first.
+func (r *DescriptorParseResult) FirstReceiveAddress(network string) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no descriptor to preview")
+	}
+	params, err := ParamsForNetwork(network)
+	if err != nil {
+		return "", err
+	}
+	if r.IsMultisig {
+		if r.MultisigConfig == nil {
+			return "", fmt.Errorf("missing multisig descriptor configuration")
+		}
+		cfg := r.MultisigConfig
+		if len(cfg.Cosigners) == 0 || len(cfg.Cosigners) > 15 {
+			return "", fmt.Errorf("unsupported cosigner count %d", len(cfg.Cosigners))
+		}
+		pubKeys := make([][]byte, 0, len(cfg.Cosigners))
+		for _, cosigner := range cfg.Cosigners {
+			pubKey, err := DeriveChildPubKey(cosigner.Xpub, 0, 0, params)
+			if err != nil {
+				return "", err
+			}
+			pubKeys = append(pubKeys, pubKey)
+		}
+		address, _, err := GenerateMultisigAddress(&MultisigConfig{
+			M:          cfg.M,
+			N:          cfg.N,
+			ScriptType: MultisigScriptType(cfg.ScriptType),
+			Unsorted:   cfg.Unsorted,
+		}, pubKeys, params)
+		return address, err
+	}
+	if r.SingleSigConfig == nil {
+		return "", fmt.Errorf("missing single-sig descriptor configuration")
+	}
+	return DeriveAddressFromXpub(r.SingleSigConfig.Xpub, 0, 0, r.SingleSigConfig.AddressType, params)
 }
 
 // parseSingleSigDescriptor parses single-sig descriptors
