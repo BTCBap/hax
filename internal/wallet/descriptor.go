@@ -543,7 +543,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 
 	switch ast.Top.(type) {
 	case *WSHMultiNode, *ShWSHMultiNode, *ShMultiNode:
-		config, msWarnings, err := multisigConfigFromAST(ast.Top)
+		config, msWarnings, err := parseMultisigDescriptor(descriptor)
 		if err != nil {
 			return nil, err
 		}
@@ -554,7 +554,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 			Warnings:       warnings,
 		}, nil
 	case *PKHNode, *WPKHNode, *SHWPKHNode, *TRNode:
-		config, ssWarnings, err := singleSigConfigFromAST(ast.Top)
+		config, ssWarnings, err := parseSingleSigDescriptor(descriptor)
 		if err != nil {
 			return nil, err
 		}

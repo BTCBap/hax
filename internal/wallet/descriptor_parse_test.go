@@ -143,7 +143,7 @@ func descriptorValidCases() []descriptorValidCase {
 }
 
 func descriptorNodeKind(node Node) string {
-	switch node.(type) {
+	switch n := node.(type) {
 	case *PKHNode:
 		return "pkh"
 	case *WPKHNode:
@@ -153,19 +153,16 @@ func descriptorNodeKind(node Node) string {
 	case *TRNode:
 		return "tr"
 	case *WSHMultiNode:
-		n := node.(*WSHMultiNode)
 		if n.Sorted {
 			return "wsh(sortedmulti)"
 		}
 		return "wsh(multi)"
 	case *ShWSHMultiNode:
-		n := node.(*ShWSHMultiNode)
 		if n.Sorted {
 			return "sh(wsh(sortedmulti))"
 		}
 		return "sh(wsh(multi))"
 	case *ShMultiNode:
-		n := node.(*ShMultiNode)
 		if n.Sorted {
 			return "sh(sortedmulti)"
 		}
