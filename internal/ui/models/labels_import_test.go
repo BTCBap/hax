@@ -347,3 +347,55 @@ func TestSettings_LabelImportStagesKeepLineCount(t *testing.T) {
 		})
 	}
 }
+
+func TestSettings_LabelImportZeroRecordsFriendly(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			calls := 0
+			mock := NewMockWalletManager()
+			mock.ImportLabelsBIP329Fn = func(string) (int, error) {
+				calls++
+				return 0, nil
+			}
+			m := NewSettingsModel(mock, nil)
+			m.width, m.height = size.w, size.h
+			m.showLabelImport = true
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			m.labelImportStage = labelImportStagePath
+			pathView := m.View()
+			wantLines := requireLineCount(t, pathView)
+
+			m.labelImportStage = labelImportStagePreview
+			m.labelImportPreview = bip329Preview{}
+			previewView := m.View()
+			if !strings.Contains(stripANSI(previewView), labelImportEmptyText) {
+				t.Fatalf("zero-record preview missing empty text:\n%s", stripANSI(previewView))
+			}
+			assertFits(t, previewView, size.w)
+			if got := requireLineCount(t, previewView); got != wantLines {
+				t.Fatalf("zero-record preview has %d lines, want %d", got, wantLines)
+			}
+
+			m.labelImportData = settingsTestLabels
+			updated, _ := m.importLabels()
+			m = updated.(SettingsModel)
+			if calls != 0 {
+				t.Fatalf("zero-record preview called import %d times", calls)
+			}
+			if m.labelImportStage != labelImportStageResult {
+				t.Fatalf("stage = %v, want the result stage", m.labelImportStage)
+			}
+			resultView := m.View()
+			if !strings.Contains(stripANSI(resultView), labelImportEmptyText) {
+				t.Fatalf("zero-record result missing empty text:\n%s", stripANSI(resultView))
+			}
+			assertFits(t, resultView, size.w)
+			if got := requireLineCount(t, resultView); got != wantLines {
+				t.Fatalf("zero-record result has %d lines, want %d", got, wantLines)
+			}
+		})
+	}
+}
