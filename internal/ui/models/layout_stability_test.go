@@ -234,6 +234,46 @@ func TestSendAmountLayoutStable(t *testing.T) {
 	}
 }
 
+func TestSendAmountEchoLayoutStable(t *testing.T) {
+	cases := []struct {
+		name  string
+		input string
+	}{
+		{name: "empty", input: ""},
+		{name: "valid", input: "1234567"},
+		{name: "invalid", input: "12x"},
+	}
+
+	var wantLines int
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestSend(t)
+			advanceToAmount(&m)
+			m.usesBTC = false
+			m.width = 80
+			m.height = 24
+			m.amountInput.SetValue(tc.input)
+
+			view := m.View()
+			lines := requireLineCount(t, view)
+			requireTextPosition(t, view, "Enter amount in satoshis:")
+			requireTextPosition(t, view, "enter continue")
+
+			if tc.name == "valid" && !strings.Contains(stripANSI(view), "= 1,234,567 sats") {
+				t.Fatalf("grouped echo missing from view:\n%s", stripANSI(view))
+			}
+
+			if i == 0 {
+				wantLines = lines
+				return
+			}
+			if lines != wantLines {
+				t.Fatalf("view has %d lines, want %d", lines, wantLines)
+			}
+		})
+	}
+}
+
 func TestConnectionRPCFormLayoutStable(t *testing.T) {
 	cases := []string{"", "node.example.com", "a-very-long-host-name.example.onion"}
 	var wantHost, wantUser, wantCookie viewPosition

@@ -235,11 +235,17 @@ func (m SendModel) viewAmountInput() string {
 		styles.HK("esc", "back"),
 	)
 
+	echo := formatAmountEcho(m.amountInput.Value(), m.usesBTC)
+	if echo != "" {
+		echo = styles.DimText.Render(echo)
+	}
+
 	return header + "\n" + subtitle + "\n\n" +
 		addrDisplay + "\n\n" +
 		instruction + "\n" +
 		toggleHint + "\n\n" +
-		m.amountInput.View() + "\n\n" +
+		m.amountInput.View() + "\n" +
+		echo + "\n\n" +
 		help
 }
 

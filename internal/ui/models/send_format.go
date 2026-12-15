@@ -3,10 +3,12 @@ package models
 import (
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/ui/styles"
+	"github.com/BTCBap/hax/internal/wallet"
 )
 
 func renderRow(label, value string) string {
@@ -107,4 +109,35 @@ func pluralVerb(count int, singular, plural string) string {
 		return singular
 	}
 	return plural
+}
+
+// formatSatsGrouped formats a satoshi amount with thousands separators.
+func formatSatsGrouped(sats api.Satoshi) string {
+	return wallet.FormatSats(sats)
+}
+
+// formatAmountEcho renders the grouped sat equivalent while the user types,
+// or an empty string when the input does not parse yet.
+func formatAmountEcho(input string, usesBTC bool) string {
+	sats, err := parseSendAmount(input, usesBTC)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("= %s sats", formatSatsGrouped(sats))
+}
+
+// parseSendAmount parses the amount field in the active unit. Pasted values
+// may contain thousands separators: sats strips commas, underscores and
+// spaces; BTC strips underscores and spaces and rejects commas.
+func parseSendAmount(input string, usesBTC bool) (api.Satoshi, error) {
+	if usesBTC {
+		cleaned := strings.NewReplacer("_", "", " ", "").Replace(input)
+		return api.ParseBTC(cleaned)
+	}
+	cleaned := strings.NewReplacer(",", "", "_", "", " ", "").Replace(input)
+	sats, err := strconv.ParseInt(strings.TrimSpace(cleaned), 10, 64)
+	if err != nil || sats <= 0 || api.Satoshi(sats) > api.MaxMoney {
+		return 0, fmt.Errorf("invalid satoshi amount")
+	}
+	return api.Satoshi(sats), nil
 }
