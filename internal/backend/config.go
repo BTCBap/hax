@@ -90,7 +90,11 @@ func (s SavedServer) MatchesNetwork(network string) bool {
 // FilterServersForNetwork returns the servers that provably belong to network.
 // The result is capped so callers stay bounded on untrusted config files.
 func FilterServersForNetwork(servers []SavedServer, network string) []SavedServer {
-	out := make([]SavedServer, 0, len(servers))
+	capacity := len(servers)
+	if capacity > maxFilteredServers {
+		capacity = maxFilteredServers
+	}
+	out := make([]SavedServer, 0, capacity)
 	for _, s := range servers {
 		if len(out) >= maxFilteredServers {
 			break

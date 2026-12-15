@@ -199,6 +199,7 @@ func (m *WalletManager) invalidateBlockchainCache() {
 	m.cache.FeesUpdatedAt = time.Time{}
 
 	for addr := range m.cache.Addresses {
+		m.cache.Addresses[addr].HasHistory = false
 		m.cache.Addresses[addr].Balance = 0
 		m.cache.Addresses[addr].LastChecked = time.Time{}
 	}

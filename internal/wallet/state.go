@@ -127,7 +127,18 @@ func (s *WalletState) ResetForBackendSwitch() {
 	s.LastSyncAt = time.Time{}
 	s.ReconnectAttempt = 0
 	s.NextReconnectAt = time.Time{}
+	s.Balance = 0
+	s.Transactions = nil
+	s.UTXOs = nil
 	s.FeeEstimates = nil
+	for _, entry := range s.Addresses {
+		if entry == nil {
+			continue
+		}
+		entry.Used = false
+		entry.Balance = 0
+		entry.LastChecked = time.Time{}
+	}
 	s.Version++
 }
 

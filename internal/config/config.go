@@ -17,8 +17,8 @@ import (
 // exhaust memory. Configs are a few KiB at most.
 const maxConfigSize = 1 << 20
 
-// maxSavedServersTotal bounds the saved server list across all networks.
-const maxSavedServersTotal = 100
+// MaxSavedServersTotal bounds the saved server list across all networks.
+const MaxSavedServersTotal = 100
 
 // DisplayUnit represents the unit for displaying Bitcoin amounts (BIP-177)
 type DisplayUnit string
@@ -258,11 +258,11 @@ func (cm *ConfigManager) validateBackend(bc *backend.BackendConfig, result *Vali
 }
 
 func (cm *ConfigManager) validateSavedServers(servers []backend.SavedServer, result *ValidationResult) {
-	if len(servers) > maxSavedServersTotal {
+	if len(servers) > MaxSavedServersTotal {
 		result.Valid = false
 		result.Errors = append(result.Errors, ValidationError{
 			Field:   "saved_servers",
-			Message: fmt.Sprintf("Too many saved servers: %d (max %d)", len(servers), maxSavedServersTotal),
+			Message: fmt.Sprintf("Too many saved servers: %d (max %d)", len(servers), MaxSavedServersTotal),
 		})
 	}
 	for i, s := range servers {
