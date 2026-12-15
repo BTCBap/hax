@@ -76,7 +76,7 @@ Ship the missing inspection and safety layers around the existing engine:
 | 5. Trays, Continue→Confirm, layout stability | **Done.** | Two-stage trays with fixed height; send hints morph from "enter continue" to "enter confirm & broadcast" on the final step with reserved width; layout_stability and 80x24 tests for every new screen. |
 | 6. Stealth mode | **Done.** | `z` masks amounts keeping units; review/PSBT/bump/visualizer screens show real values; "◌ hidden" badge. No shimmer animation. |
 | 7. Unified backup export | **Partial.** | Settings export of descriptors plus labels to an owner-only file; restore-check flow and completion moment not added. |
-| 8. UTXO upgrade | **Partial.** | Summary line (total, mempool, frozen), Value/Age/Confs/Address/Label/frozen columns, sort keys, trailing helper; script type column and filter/search not added. |
+| 8. UTXO upgrade | **Partial.** | Summary line (total, mempool, frozen), Value/Age/Confs/Address/Label/frozen columns, sort keys, trailing helper; search added; script type column not added. |
 | 9. Multi-part UR | **Not started** | |
 | 10. Fee view | **Partial.** | Fees screen (`F` from the Dashboard) with tiered estimates from the selected backend only, ETA, source label, refresh; no mempool histogram. |
 | Also delivered (not in top ten) | **Done.** | Hardware-wallet on-device address verification panel (`v` in Receive/Addresses; match/mismatch with differing groups highlighted); passphrase badge on the dashboard; grey helper text right of the selected item across menus; progress percentages derived from completed steps (never 100% early, monotonic, fixed width). |
