@@ -22,6 +22,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - History search, the Dashboard and the UTXOs screen are faster on large wallets, with the History search keystroke ~17x faster, the Dashboard view ~2.6x faster and the UTXO view ~1.4x faster with 61% fewer allocations.
 
 ### Fixed
+- Koinly CSV export quotes labels properly, so commas, quotes and line breaks survive, and labels that look like spreadsheet formulas are neutralized; amounts are exact.
 - Cookie file reads clean the resolved path, the cookie read is annotated for gosec, and its home-expansion test runs hermetically on Windows.
 - Settings shows the correct coin type (0' on mainnet) in account derivation paths.
 

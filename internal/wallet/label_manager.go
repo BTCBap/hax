@@ -1,9 +1,11 @@
 package wallet
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -244,6 +246,34 @@ func (m *WalletManager) ImportLabelsBIP329(data string) (int, error) {
 	return imported, nil
 }
 
+// neutralizeCSVField prefixes a leading quote to free-text cells that a
+// spreadsheet would otherwise interpret as a formula (=, +, -, @, tab, CR).
+func neutralizeCSVField(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
+// formatBTCExact formats satoshis as a decimal BTC amount using integer
+// arithmetic so every value renders exactly without float rounding.
+func formatBTCExact(sats api.Satoshi) string {
+	v := int64(sats)
+	sign := ""
+	if v < 0 {
+		sign = "-"
+		if v == math.MinInt64 {
+			return "-92233720368.54775808"
+		}
+		v = -v
+	}
+	return fmt.Sprintf("%s%d.%08d", sign, v/100_000_000, v%100_000_000)
+}
+
 // ExportKoinly exports transaction history in Koinly CSV format for tax reporting
 // Format: Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Label,Description,TxHash
 func (m *WalletManager) ExportKoinly(transactions []api.Transaction) (string, error) {
@@ -265,7 +295,10 @@ func (m *WalletManager) ExportKoinly(transactions []api.Transaction) (string, er
 
 	// CSV header
 	var sb strings.Builder
-	sb.WriteString("Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Label,Description,TxHash\n")
+	w := csv.NewWriter(&sb)
+	if err := w.Write([]string{"Date", "Sent Amount", "Sent Currency", "Received Amount", "Received Currency", "Fee Amount", "Fee Currency", "Label", "Description", "TxHash"}); err != nil {
+		return "", fmt.Errorf("failed to write CSV header: %w", err)
+	}
 
 	// Process each transaction
 	for _, tx := range transactions {
@@ -305,27 +338,27 @@ func (m *WalletManager) ExportKoinly(transactions []api.Transaction) (string, er
 		if netAmount < 0 {
 			// Outgoing transaction - we sent BTC
 			absAmount := -netAmount
-			sentAmount = fmt.Sprintf("%.8f", absAmount.ToBTC())
+			sentAmount = formatBTCExact(absAmount)
 			sentCurrency = "BTC"
 
 			// Calculate fee (only for outgoing)
 			fee := tx.Fee
 			if fee > 0 {
-				feeAmount = fmt.Sprintf("%.8f", fee.ToBTC())
+				feeAmount = formatBTCExact(fee)
 				feeCurrency = "BTC"
 			}
 
 			label = "withdrawal"
 		} else if netAmount > 0 {
 			// Incoming transaction
-			receivedAmount = fmt.Sprintf("%.8f", netAmount.ToBTC())
+			receivedAmount = formatBTCExact(netAmount)
 			receivedCurrency = "BTC"
 			label = "deposit"
 		} else if totalIn > 0 && totalOut > 0 {
 			// Self-send (consolidation or internal transfer)
 			fee := tx.Fee
 			if fee > 0 {
-				feeAmount = fmt.Sprintf("%.8f", fee.ToBTC())
+				feeAmount = formatBTCExact(fee)
 				feeCurrency = "BTC"
 			}
 			label = "cost" // Fee-only for self-sends
@@ -339,12 +372,7 @@ func (m *WalletManager) ExportKoinly(transactions []api.Transaction) (string, er
 			}
 		}
 
-		// Write CSV row
-		// Escape commas in description
-		description = strings.ReplaceAll(description, ",", " ")
-		description = strings.ReplaceAll(description, "\"", "'")
-
-		fmt.Fprintf(&sb, "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n",
+		if err := w.Write([]string{
 			timestamp,
 			sentAmount,
 			sentCurrency,
@@ -353,8 +381,15 @@ func (m *WalletManager) ExportKoinly(transactions []api.Transaction) (string, er
 			feeAmount,
 			feeCurrency,
 			label,
-			description,
-			tx.TxID)
+			neutralizeCSVField(description),
+			tx.TxID,
+		}); err != nil {
+			return "", fmt.Errorf("failed to write CSV row: %w", err)
+		}
+	}
+	w.Flush()
+	if err := w.Error(); err != nil {
+		return "", fmt.Errorf("failed to write CSV export: %w", err)
 	}
 
 	return sb.String(), nil
