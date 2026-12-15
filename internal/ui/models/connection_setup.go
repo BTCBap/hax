@@ -79,8 +79,9 @@ type ConnectionSetupModel struct {
 	useTor bool
 	useSSL bool
 
-	// Recent servers loaded from config
-	recentServers []backend.SavedServer
+	// Recent servers loaded from config and filtered for this network.
+	allRecentServers []backend.SavedServer
+	recentServers    []backend.SavedServer
 
 	// Server info from last successful test
 	serverSoftware  string
@@ -113,7 +114,15 @@ func (m *ConnectionSetupModel) setNetwork(network string) {
 		m.network = "mainnet"
 	case "testnet":
 		m.network = "testnet"
+	default:
+		return
 	}
+	m.recentServers = recentServersForNetwork(m.allRecentServers, m.network)
+	maxIndex := m.customServerIndex()
+	if m.cursor > maxIndex {
+		m.cursor = maxIndex
+	}
+	m.customServer = m.cursor == maxIndex
 }
 
 // BackendChosenMsg asks the root model to apply the saved backend config to
@@ -156,12 +165,13 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 	torPortInput.CharLimit = 5
 	torPortInput.SetWidth(10)
 
-	var recentServers []backend.SavedServer
+	var allRecentServers []backend.SavedServer
 	if configManager != nil {
 		if cfg, err := configManager.Load(); err == nil && cfg != nil {
-			recentServers = cfg.RecentServers
+			allRecentServers = cfg.RecentServers
 		}
 	}
+	recentServers := recentServersForNetwork(allRecentServers, "testnet")
 
 	return ConnectionSetupModel{
 		step:             StepChooseBackend,
@@ -177,6 +187,7 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 		torPortInput:     torPortInput,
 		network:          "testnet",
 		useSSL:           true,
+		allRecentServers: allRecentServers,
 		recentServers:    recentServers,
 		returnToSettings: returnToSettings,
 	}
@@ -415,14 +426,23 @@ func (m ConnectionSetupModel) handleConfigureElectrum(msg tea.KeyPressMsg) (scre
 		publicCount := len(backend.PublicElectrumServers[m.network])
 		recentIdx := m.cursor - publicCount
 		if recentIdx >= 0 && recentIdx < len(m.recentServers) {
-			m.recentServers = append(m.recentServers[:recentIdx], m.recentServers[recentIdx+1:]...)
+			removed := m.recentServers[recentIdx]
+			m.recentServers = append(append([]backend.SavedServer(nil), m.recentServers[:recentIdx]...), m.recentServers[recentIdx+1:]...)
+			keptAll := make([]backend.SavedServer, 0, len(m.allRecentServers))
+			for _, rs := range m.allRecentServers {
+				if !sameServerEndpoint(rs, removed) {
+					keptAll = append(keptAll, rs)
+				}
+			}
+			m.allRecentServers = keptAll
 			// Adjust cursor if needed
 			if m.cursor >= m.customServerIndex() {
 				m.cursor = m.customServerIndex()
 				m.customServer = true
 			}
-			// Persist the deletion
-			if err := m.saveRecentServers(); err != nil {
+			// Persist only the removal so other networks' entries and
+			// unrelated settings stay untouched.
+			if err := removeRecentServer(m.configManager, removed); err != nil {
 				m.err = fmt.Errorf("could not save recent servers: %w", err)
 			}
 		}
@@ -642,70 +662,7 @@ func (m ConnectionSetupModel) serverName() string {
 }
 
 func (m ConnectionSetupModel) saveConfig() error {
-	// Load existing config to preserve other settings
-	existing, _ := m.configManager.Load()
-	cfg := &config.AppConfig{
-		Version:          1,
-		FirstRunComplete: true,
-		Backend:          m.buildBackendConfig(),
-	}
-
-	// Merge existing settings
-	if existing != nil {
-		cfg.LastWalletName = existing.LastWalletName
-		cfg.DisplayUnit = existing.DisplayUnit
-		cfg.GapLimit = existing.GapLimit
-		cfg.RecentServers = existing.RecentServers
-		cfg.ExplorerURL = existing.ExplorerURL
-	}
-
-	// Add current server to recent servers (Electrum only)
-	if m.selectedBackendType == backend.BackendTypeElectrum && cfg.Backend.Electrum != nil {
-		ec := cfg.Backend.Electrum
-		saved := backend.SavedServer{
-			Name:   m.serverName(),
-			Host:   ec.Host,
-			Port:   ec.Port,
-			UseSSL: ec.UseSSL,
-			UseTor: ec.UseTor,
-		}
-
-		// Deduplicate by host:port and prepend
-		deduped := []backend.SavedServer{saved}
-		for _, rs := range cfg.RecentServers {
-			if rs.Host == saved.Host && rs.Port == saved.Port {
-				continue
-			}
-			deduped = append(deduped, rs)
-		}
-		// Cap at 5
-		if len(deduped) > 5 {
-			deduped = deduped[:5]
-		}
-		cfg.RecentServers = deduped
-	}
-
-	return m.configManager.Save(cfg)
-}
-
-// saveRecentServers persists the current recent servers list (for deletions)
-func (m ConnectionSetupModel) saveRecentServers() error {
-	if m.configManager == nil {
-		return nil
-	}
-	existing, err := m.configManager.Load()
-	if err != nil {
-		return err
-	}
-	if existing == nil {
-		return nil
-	}
-	existing.RecentServers = m.recentServers
-	if err := m.configManager.Save(existing); err != nil {
-		debugLog("[CONNECTION] saving recent servers failed: %v", err)
-		return err
-	}
-	return nil
+	return saveBackendConfig(m.configManager, m.buildBackendConfig(), m.serverName())
 }
 
 func (m ConnectionSetupModel) getPreviousStep() ConnectionSetupStep {
