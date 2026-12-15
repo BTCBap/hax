@@ -413,6 +413,103 @@ func TestFormatSatsCompact(t *testing.T) {
 	}
 }
 
+func TestFormatSatsGrouped(t *testing.T) {
+	tests := []struct {
+		input    api.Satoshi
+		expected string
+	}{
+		{0, "0"},
+		{999, "999"},
+		{1000, "1,000"},
+		{1234567, "1,234,567"},
+		{2100000000000000, "2,100,000,000,000,000"},
+	}
+
+	for _, tt := range tests {
+		if got := formatSatsGrouped(tt.input); got != tt.expected {
+			t.Errorf("formatSatsGrouped(%d) = %q, want %q", tt.input, got, tt.expected)
+		}
+	}
+}
+
+func TestParseSendAmount(t *testing.T) {
+	tests := []struct {
+		input   string
+		usesBTC bool
+		want    api.Satoshi
+		wantErr bool
+	}{
+		{"1234567", false, 1234567, false},
+		{"1,234,567", false, 1234567, false},
+		{"1_234_567", false, 1234567, false},
+		{"1 234 567", false, 1234567, false},
+		{"0", false, 0, true},
+		{"0.5", true, 50000000, false},
+		{"0.5_0", true, 50000000, false},
+		{"0,5", true, 0, true},
+		{"1,234", true, 0, true},
+	}
+
+	for _, tt := range tests {
+		got, err := parseSendAmount(tt.input, tt.usesBTC)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("parseSendAmount(%q, %v) error = %v, wantErr %v", tt.input, tt.usesBTC, err, tt.wantErr)
+			continue
+		}
+		if !tt.wantErr && got != tt.want {
+			t.Errorf("parseSendAmount(%q, %v) = %d, want %d", tt.input, tt.usesBTC, got, tt.want)
+		}
+	}
+}
+
+func TestSend_PasteSeparatedSatsAmount(t *testing.T) {
+	for _, input := range []string{"1,234", "1_234", "1 234"} {
+		t.Run(input, func(t *testing.T) {
+			m := newTestSend(t)
+			advanceToAmount(&m)
+			m.usesBTC = false
+			m.amountInput.Focus()
+
+			model, _ := m.Update(tea.PasteMsg{Content: input})
+			updated := asSendModel(t, model)
+			if updated.amountInput.Value() != input {
+				t.Fatalf("pasted value = %q, want %q", updated.amountInput.Value(), input)
+			}
+
+			model, _ = updated.Update(keyCode(tea.KeyEnter))
+			updated = asSendModel(t, model)
+			if updated.step != SendStepRecipientList || len(updated.recipients) != 1 {
+				t.Fatalf("expected recipient list with 1 recipient, got step=%d recipients=%d err=%v",
+					updated.step, len(updated.recipients), updated.err)
+			}
+			if updated.recipients[0].Amount != 1234 {
+				t.Fatalf("recipient amount = %d, want 1234", updated.recipients[0].Amount)
+			}
+		})
+	}
+}
+
+func TestFormatAmountEcho(t *testing.T) {
+	tests := []struct {
+		input   string
+		usesBTC bool
+		want    string
+	}{
+		{"", false, ""},
+		{"12x", false, ""},
+		{"1234567", false, "= 1,234,567 sats"},
+		{"1,234,567", false, "= 1,234,567 sats"},
+		{"0.001", true, "= 100,000 sats"},
+		{"1,234", true, ""},
+	}
+
+	for _, tt := range tests {
+		if got := formatAmountEcho(tt.input, tt.usesBTC); got != tt.want {
+			t.Errorf("formatAmountEcho(%q, %v) = %q, want %q", tt.input, tt.usesBTC, got, tt.want)
+		}
+	}
+}
+
 func TestPluralize(t *testing.T) {
 	if got := pluralize(0); got != "s" {
 		t.Errorf("pluralize(0) = %q, want \"s\"", got)

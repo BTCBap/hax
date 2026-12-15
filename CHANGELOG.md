@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Send shows the amount you type with thousands separators, and pasted amounts may include separators.
 - Coins can be frozen with f while choosing coins in Send.
 - Multisig signing shows who needs to sign next, and the cosigner list keeps a fixed height.
 - `explorer_url` config setting to use your own block explorer or turn explorer links off.
