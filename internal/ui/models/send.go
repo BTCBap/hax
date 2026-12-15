@@ -180,6 +180,7 @@ type SendModel struct {
 	qrFrameIndex     int      // Current animated frame index
 	qrFormat         string   // "ur" or "bbqr"
 	qrRendered       string   // Pre-rendered QR code for current frame
+	qrCache          *qrCodeCache
 
 	// UR paste import state
 	showURInput bool            // Whether showing UR paste input
@@ -321,6 +322,7 @@ func NewSendModel(walletManager WalletService, cachedBalance api.Satoshi, cached
 		utxos:          cachedUTXOs,
 		frozenCount:    frozen,
 		loading:        loadingBalance, // Show loading until fresh data arrives
+		qrCache:        &qrCodeCache{},
 	}
 }
 

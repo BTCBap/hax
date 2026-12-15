@@ -59,6 +59,7 @@ type SettingsModel struct {
 	showDescriptorMenu bool
 	descriptorText     string
 	descriptorUR       string // UR-encoded descriptor for QR code
+	descriptorQR       *qrCodeCache
 
 	// Single-sig seed import (for watch-only wallets)
 	showSingleSigSeedInput bool   // Show seed input for watch-only single-sig
@@ -146,6 +147,7 @@ func NewSettingsModel(walletManager WalletService, configManager *config.ConfigM
 		cosignerNameInput:        nameInput,
 		cosignerFingerprintInput: fingerprintInput,
 		labelImportPath:          labelPath,
+		descriptorQR:             &qrCodeCache{},
 	}
 }
 

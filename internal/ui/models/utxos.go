@@ -155,6 +155,8 @@ type UTXOsModel struct {
 
 	// stealth hides coin values.
 	stealth bool
+
+	displayUnit wallet.DisplayUnit
 }
 
 // UTXOsInitMsg triggers initial load
@@ -173,6 +175,7 @@ func NewUTXOsModel(walletManager WalletService, configManager *config.ConfigMana
 		itemsPerPage:  12,
 		labelInput:    labelInput,
 		isActive:      true,
+		displayUnit:   loadDisplayUnit(configManager),
 	}
 }
 
@@ -201,6 +204,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
 		m.utxos = state.UTXOs
 		m.sortAndUpdateTable()
@@ -537,19 +541,10 @@ func (m UTXOsModel) changeAddresses() map[string]bool {
 }
 
 func (m UTXOsModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 func (m UTXOsModel) headerTitle(sortKey utxoSortKey, title string) string {

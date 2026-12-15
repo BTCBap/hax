@@ -15,7 +15,6 @@ import (
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/bbqr"
 	"github.com/BTCBap/hax/internal/fsutil"
-	"github.com/BTCBap/hax/internal/ui"
 	"github.com/BTCBap/hax/internal/ui/styles"
 	"github.com/BTCBap/hax/internal/ur"
 	"github.com/BTCBap/hax/internal/wallet"
@@ -470,7 +469,7 @@ func (m *SendModel) renderQRFrame() string {
 		return ""
 	}
 
-	qrStr, err := ui.GenerateQRCodeHalfBlocks(m.qrFrames[m.qrFrameIndex])
+	qrStr, err := m.qrCache.get(m.qrFrames[m.qrFrameIndex])
 	if err != nil {
 		return styles.ErrorText.Render(fmt.Sprintf("QR generation failed: %v", err))
 	}

@@ -49,6 +49,9 @@ type ReceiveModel struct {
 
 	// stealth hides the address balance.
 	stealth bool
+
+	// Cached QR rendering for selectedAddress.
+	qrCache *qrCodeCache
 }
 
 // AddressGeneratedMsg is sent when a new address is generated
@@ -82,6 +85,7 @@ func NewReceiveModel(walletManager WalletService) ReceiveModel {
 		glowSpring:     harmonica.NewSpring(harmonica.FPS(60), 3.0, 0.5),
 		revealProgress: 0.0,
 		glowIntensity:  0.0,
+		qrCache:        &qrCodeCache{},
 	}
 }
 
@@ -405,7 +409,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 	}
 
 	// Generate QR code
-	qrCode, err := ui.GenerateQRCodeHalfBlocks(m.selectedAddress)
+	qrCode, err := m.qrCache.get(m.selectedAddress)
 	if err != nil {
 		return ""
 	}
