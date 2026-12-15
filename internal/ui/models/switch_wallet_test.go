@@ -440,9 +440,9 @@ func TestSwitchWallet_HotkeyLocksDropsAndShowsWalletList(t *testing.T) {
 
 func TestSwitchWallet_HotkeyIgnoredWhenUnavailableOrTyping(t *testing.T) {
 	tests := []struct {
-		name     string
-		want     AppState
-		prepare  func(t *testing.T, f *switchWalletFixture) RootModel
+		name    string
+		want    AppState
+		prepare func(t *testing.T, f *switchWalletFixture) RootModel
 	}{
 		{
 			name: "splash",
@@ -577,8 +577,13 @@ func TestSwitchWallet_SettingsRowTriggersSwitch(t *testing.T) {
 	settings := NewSettingsModel(f2.mock, nil)
 	settings.width = 80
 	settings.height = 24
-	if !strings.Contains(stripANSI(settings.View()), "Switch wallet") {
+	settingsView := settings.View()
+	assertFits(t, settingsView, 80)
+	if !strings.Contains(stripANSI(settingsView), "Switch wallet") {
 		t.Fatal("standalone settings view missing switch wallet row")
+	}
+	if !strings.Contains(stripANSI(settingsView), "L") {
+		t.Fatal("standalone settings view missing switch wallet hotkey")
 	}
 	_, cmd := settings.Update(keyRune('L'))
 	if msg := extractMsg(cmd); msg == nil {
