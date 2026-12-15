@@ -185,7 +185,7 @@ func (m WalletSetupModel) viewEnterName() string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += styles.FixedWidth(43).Render(instruction+"\n"+m.nameInput.View()) + "\n" +
+	content += renderFormField(instruction, m.nameInput) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -205,7 +205,7 @@ func (m WalletSetupModel) viewEnterPassword() string {
 		content = title + "\n"
 	}
 	content += warning + "\n" +
-		styles.FixedWidth(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
+		renderFormField(instruction, m.passwordInput) + "\n" +
 		styles.FixedWidth(14).Render(renderPasswordStrength(m.passwordInput.Value())) + "\n" +
 		help
 
@@ -224,7 +224,7 @@ func (m WalletSetupModel) viewConfirmPassword() string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += styles.FixedWidth(43).Render(instruction+"\n"+m.confirmPasswordInput.View()) + "\n" +
+	content += renderFormField(instruction, m.confirmPasswordInput) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -252,7 +252,7 @@ func (m WalletSetupModel) viewEnterPassphrase(restore bool) string {
 		content = title + "\n"
 	}
 	content += info + "\n\n" +
-		styles.FixedWidth(43).Render(instruction+"\n"+m.passphraseInput.View()) + "\n" +
+		renderFormField(instruction, m.passphraseInput) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -270,7 +270,7 @@ func (m WalletSetupModel) viewConfirmPassphrase(restore bool) string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += styles.FixedWidth(43).Render(instruction+"\n"+m.confirmPassphraseInput.View()) + "\n" +
+	content += renderFormField(instruction, m.confirmPassphraseInput) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -289,18 +289,7 @@ func (m WalletSetupModel) viewChooseScriptType() string {
 	menu := renderChoiceMenu(options, m.cursor)
 
 	// Show custom path input if active
-	customPathSection := ""
-	if m.showCustomPath {
-		customPathSection = "\n" + styles.BoldText.Render("Custom derivation path:") + "\n" +
-			styles.FixedWidth(33).Render(m.customPathInput.View()) + "\n"
-		errorLine := ""
-		if m.err != nil {
-			errorLine = lipgloss.NewStyle().MaxWidth(lipgloss.Width(menu)).
-				Render(styles.ErrorText.Render(m.err.Error()))
-		}
-		customPathSection += errorLine + "\n"
-		customPathSection += styles.DimText.Render("enter: confirm • esc: cancel") + "\n"
-	}
+	customPathSection := renderCustomPathSection(m.showCustomPath, m.customPathInput, m.err, lipgloss.Width(menu))
 
 	pathNote := ""
 	if m.customDerivationPath != "" {
