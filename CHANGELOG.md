@@ -15,6 +15,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - `explorer_url` config setting to use your own block explorer or turn explorer links off.
 - Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
+- BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
