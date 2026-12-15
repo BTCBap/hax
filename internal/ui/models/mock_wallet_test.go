@@ -15,6 +15,7 @@ import (
 type MockWalletManager struct {
 	// State
 	GetStateFn             func() wallet.WalletStateSnapshot
+	GetStateHeaderFn       func() wallet.WalletStateSnapshot
 	GetStatePtrFn          func() *wallet.WalletState
 	IsUnlockedFn           func() bool
 	GetWalletNameFn        func() string
@@ -66,6 +67,7 @@ type MockWalletManager struct {
 	SyncAddressUsageFn        func(uint32) error
 	GetNextUnusedReceiveIdxFn func() uint32
 	IsAddressScannedFn        func() bool
+	SignMessageFn             func(string, string) (string, error)
 
 	// Sync & balance
 	StartBackgroundSyncFn   func()
@@ -118,6 +120,7 @@ type MockWalletManager struct {
 	SetTransactionLabelFn func(string, string) error
 	GetAddressLabelFn     func(string) string
 	SetAddressLabelFn     func(string, string) error
+	GetSpentCoinLabelFn   func(txid string, vin uint32, prevTxID, prevAddr string) string
 	ExportLabelsBIP329Fn  func() (string, error)
 	ImportLabelsBIP329Fn  func(string) (int, error)
 	ExportKoinlyFn        func([]api.Transaction) (string, error)
@@ -154,6 +157,16 @@ func (m *MockWalletManager) GetState() wallet.WalletStateSnapshot {
 		return m.GetStateFn()
 	}
 	return m.state.Snapshot()
+}
+
+func (m *MockWalletManager) GetStateHeader() wallet.WalletStateSnapshot {
+	if m.GetStateHeaderFn != nil {
+		return m.GetStateHeaderFn()
+	}
+	if m.GetStateFn != nil {
+		return m.GetStateFn()
+	}
+	return m.state.HeaderSnapshot()
 }
 
 func (m *MockWalletManager) GetStatePtr() *wallet.WalletState {
@@ -444,6 +457,13 @@ func (m *MockWalletManager) IsAddressScanned() bool {
 		return m.IsAddressScannedFn()
 	}
 	return true
+}
+
+func (m *MockWalletManager) SignMessage(address, message string) (string, error) {
+	if m.SignMessageFn != nil {
+		return m.SignMessageFn(address, message)
+	}
+	return "", nil
 }
 
 // --- Sync & balance ---
@@ -871,4 +891,17 @@ func (m *MockWalletManager) SetAddressLabel(address, label string) error {
 		return m.SetAddressLabelFn(address, label)
 	}
 	return nil
+}
+
+func (m *MockWalletManager) GetSpentCoinLabel(txid string, vin uint32, prevTxID, prevAddr string) string {
+	if m.GetSpentCoinLabelFn != nil {
+		return m.GetSpentCoinLabelFn(txid, vin, prevTxID, prevAddr)
+	}
+	if label := m.GetAddressLabel(prevAddr); label != "" {
+		return label
+	}
+	if prevTxID != "" {
+		return m.GetTransactionLabel(prevTxID)
+	}
+	return ""
 }
