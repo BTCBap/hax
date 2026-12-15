@@ -1273,6 +1273,8 @@ func TestServerSwitcherLayoutStable(t *testing.T) {
 		t.Fatalf("switcher contains a mainnet label:\n%s", stripANSI(testnetView))
 	}
 	assertFits(t, testnetView, 80)
+}
+
 // The fee source line is reserved in every fee step state, so switching
 // between loading, loaded, error, and custom keeps the same line count.
 func TestSendFeeSourceLayoutStable(t *testing.T) {

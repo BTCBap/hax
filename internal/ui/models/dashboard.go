@@ -114,6 +114,8 @@ func (m MainDashboardModel) resetForBackendSwitch() MainDashboardModel {
 	m.recentTxs = nil
 	m.recentTxTotal = 0
 	return m
+}
+
 // dashboardAddressSet collects every wallet-owned address from accounts.
 func dashboardAddressSet(accounts []wallet.AccountData) map[string]bool {
 	set := make(map[string]bool)
