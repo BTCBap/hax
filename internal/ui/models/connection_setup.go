@@ -65,6 +65,7 @@ type ConnectionSetupModel struct {
 	portInput    textinput.Model
 	userInput    textinput.Model
 	passInput    textinput.Model
+	cookieInput  textinput.Model
 	torPortInput textinput.Model
 
 	// Data
@@ -144,6 +145,11 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 	passInput.CharLimit = 100
 	passInput.SetWidth(20)
 
+	cookieInput := newTextInput()
+	cookieInput.Placeholder = "~/.bitcoin/.cookie"
+	cookieInput.CharLimit = 200
+	cookieInput.SetWidth(33)
+
 	torPortInput := newTextInput()
 	torPortInput.Placeholder = "9050"
 	torPortInput.SetValue("9050")
@@ -167,6 +173,7 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 		portInput:        portInput,
 		userInput:        userInput,
 		passInput:        passInput,
+		cookieInput:      cookieInput,
 		torPortInput:     torPortInput,
 		network:          "testnet",
 		useSSL:           true,
@@ -183,7 +190,7 @@ func (m ConnectionSetupModel) Init() tea.Cmd {
 func (m ConnectionSetupModel) CapturesTextInput() bool {
 	return m.hostInput.Focused() || m.portInput.Focused() ||
 		m.userInput.Focused() || m.passInput.Focused() ||
-		m.torPortInput.Focused()
+		m.cookieInput.Focused() || m.torPortInput.Focused()
 }
 
 func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
@@ -284,6 +291,8 @@ func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.userInput, cmd = m.userInput.Update(msg)
 		cmds = append(cmds, cmd)
 		m.passInput, cmd = m.passInput.Update(msg)
+		cmds = append(cmds, cmd)
+		m.cookieInput, cmd = m.cookieInput.Update(msg)
 		cmds = append(cmds, cmd)
 	}
 
@@ -440,8 +449,11 @@ func (m ConnectionSetupModel) handleConfigureRPC(msg tea.KeyPressMsg) (screenMod
 		} else if m.userInput.Focused() {
 			m.userInput.Blur()
 			return m, m.passInput.Focus()
-		} else {
+		} else if m.passInput.Focused() {
 			m.passInput.Blur()
+			return m, m.cookieInput.Focus()
+		} else {
+			m.cookieInput.Blur()
 			return m, m.hostInput.Focus()
 		}
 	case "enter":
@@ -454,13 +466,15 @@ func (m ConnectionSetupModel) handleConfigureRPC(msg tea.KeyPressMsg) (screenMod
 			m.err = fmt.Errorf("invalid port number")
 			return m, nil
 		}
-		if m.userInput.Value() == "" {
-			m.err = fmt.Errorf("RPC username is required")
-			return m, nil
-		}
-		if m.passInput.Value() == "" {
-			m.err = fmt.Errorf("RPC password is required")
-			return m, nil
+		if m.cookieInput.Value() == "" {
+			if m.userInput.Value() == "" {
+				m.err = fmt.Errorf("RPC username is required")
+				return m, nil
+			}
+			if m.passInput.Value() == "" {
+				m.err = fmt.Errorf("RPC password is required")
+				return m, nil
+			}
 		}
 		m.step = StepTestConnection
 		m.buttonState = ButtonConnect
@@ -592,10 +606,11 @@ func (m ConnectionSetupModel) buildBackendConfig() *backend.BackendConfig {
 			Type:    backend.BackendTypeRPC,
 			Network: m.network,
 			RPC: &backend.RPCConfig{
-				Host:     host,
-				Port:     port,
-				Username: m.userInput.Value(),
-				Password: m.passInput.Value(),
+				Host:       host,
+				Port:       port,
+				Username:   m.userInput.Value(),
+				Password:   m.passInput.Value(),
+				CookieFile: m.cookieInput.Value(),
 				// Local-network nodes use HTTP; public hosts must use
 				// TLS so credentials are not sent in cleartext.
 				UseSSL: !backend.HostIsPrivate(host),
@@ -880,6 +895,8 @@ func (m ConnectionSetupModel) viewConfigureRPC() string {
 		lipgloss.NewStyle().Width(23).Render(m.userInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Password: ") +
 		lipgloss.NewStyle().Width(23).Render(m.passInput.View()) + "\n"
+	form += styles.InputLabelStyle.Render("Cookie file: ") +
+		lipgloss.NewStyle().Width(33).Render(m.cookieInput.View()) + "\n"
 
 	help := styles.RenderHelp(
 		styles.HK("tab", "next field"),

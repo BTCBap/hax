@@ -41,6 +41,9 @@ type RPCConfig struct {
 	// AllowPlaintext permits sending RPC credentials over cleartext HTTP to
 	// a public host. Local-network hosts already use HTTP by default.
 	AllowPlaintext bool `json:"allow_plaintext,omitempty"`
+	// CookieFile is the path to Bitcoin Core's .cookie file. When set, it
+	// supplies the RPC credentials and takes precedence over Username/Password.
+	CookieFile string `json:"cookie_file,omitempty"`
 }
 
 // SavedServer represents a user's recently-used Electrum server

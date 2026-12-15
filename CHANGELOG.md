@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
