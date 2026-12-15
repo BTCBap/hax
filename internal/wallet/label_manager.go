@@ -1,6 +1,8 @@
 package wallet
 
 import (
+	"encoding/csv"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
