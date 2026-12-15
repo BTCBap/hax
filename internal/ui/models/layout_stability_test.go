@@ -1067,6 +1067,55 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+func TestSettingsDescriptorMenuLayoutStableAcrossAccounts(t *testing.T) {
+	descriptor := "wpkh([0f056943/84h/1h/0h]" + testXpub + "/<0;1>/*)#8f3a2b1c"
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		mock := NewMockWalletManager()
+		mock.GetAccountsFn = func() []wallet.AccountData {
+			return []wallet.AccountData{
+				{Index: 0, Name: "Main", AddressType: "segwit_native"},
+				{Index: 1, Name: "Legacy", AddressType: "legacy"},
+			}
+		}
+		mock.ExportDescriptorFn = func(uint32) (string, error) { return descriptor, nil }
+		mock.ExportDescriptorURForAccountFn = func(accountIndex uint32) (string, error) {
+			if accountIndex == 0 {
+				return "ur:crypto-output/taadmutaadmutaadm", nil
+			}
+			return "ur:crypto-output/taadmutaadmutaace", nil
+		}
+		m := NewSettingsModel(mock, nil)
+		m.width, m.height = size[0], size[1]
+		model, _ := m.Update(keyRune('d'))
+		base := model.(SettingsModel)
+		baseView := base.View()
+		wantLines := requireLineCount(t, baseView)
+		wantTitle := requireTextPosition(t, baseView, "Output Descriptor")
+		wantHelp := requireTextPosition(t, baseView, "esc back")
+		wantAccount := requireTextPosition(t, baseView, "Account 1/2: Main")
+		assertFits(t, baseView, size[0])
+
+		model, _ = base.Update(keyCode(tea.KeyRight))
+		next := model.(SettingsModel)
+		nextView := next.View()
+		if got := requireLineCount(t, nextView); got != wantLines {
+			t.Fatalf("%dx%d: switching account changed height from %d to %d",
+				size[0], size[1], wantLines, got)
+		}
+		if got := requireTextPosition(t, nextView, "Output Descriptor"); got != wantTitle {
+			t.Fatalf("%dx%d: title moved from %+v to %+v", size[0], size[1], wantTitle, got)
+		}
+		if got := requireTextPosition(t, nextView, "esc back"); got != wantHelp {
+			t.Fatalf("%dx%d: help moved from %+v to %+v", size[0], size[1], wantHelp, got)
+		}
+		if got := requireTextPosition(t, nextView, "Account 2/2: Legacy"); got.line != wantAccount.line {
+			t.Fatalf("%dx%d: account line moved from line %d to %d",
+				size[0], size[1], wantAccount.line, got.line)
+		}
+		assertFits(t, nextView, size[0])
+	}
+}
+
 // The UR import overlay reserves a status line for multi-part progress. Header,
 // hint, input and help rows must stay in place across idle, typed and partial
 // states at both supported terminal sizes.

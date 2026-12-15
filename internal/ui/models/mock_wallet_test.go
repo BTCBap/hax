@@ -133,11 +133,13 @@ type MockWalletManager struct {
 	ImportCosignerLocalFn   func(string, string) (int, error)
 
 	// Export
-	ExportDescriptorFn     func(uint32) (string, error)
-	ExportDescriptorURFn   func() (string, error)
-	ExportMultisigConfigFn func() ([]byte, error)
-	ExportColdcardFn       func() (string, error)
-	ExportUnifiedBackupFn  func() ([]byte, error)
+	ExportDescriptorFn             func(uint32) (string, error)
+	ExportDescriptorURFn           func() (string, error)
+	ExportDescriptorURForAccountFn func(uint32) (string, error)
+	ExportAllDescriptorsFn         func() ([]wallet.AccountDescriptor, error)
+	ExportMultisigConfigFn         func() ([]byte, error)
+	ExportColdcardFn               func() (string, error)
+	ExportUnifiedBackupFn          func() ([]byte, error)
 
 	// Internal state for tests
 	state *wallet.WalletState
@@ -816,6 +818,20 @@ func (m *MockWalletManager) ExportDescriptorUR() (string, error) {
 		return m.ExportDescriptorURFn()
 	}
 	return "", nil
+}
+
+func (m *MockWalletManager) ExportDescriptorURForAccount(accountIndex uint32) (string, error) {
+	if m.ExportDescriptorURForAccountFn != nil {
+		return m.ExportDescriptorURForAccountFn(accountIndex)
+	}
+	return m.ExportDescriptorUR()
+}
+
+func (m *MockWalletManager) ExportAllDescriptors() ([]wallet.AccountDescriptor, error) {
+	if m.ExportAllDescriptorsFn != nil {
+		return m.ExportAllDescriptorsFn()
+	}
+	return nil, nil
 }
 
 func (m *MockWalletManager) ExportMultisigConfig() ([]byte, error) {

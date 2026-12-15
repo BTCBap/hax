@@ -342,6 +342,19 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			}
 			return m
 		},
+		"settings_descriptor_multi": func(w *MockWalletManager) screenModel {
+			w.GetAccountsFn = func() []wallet.AccountData {
+				return []wallet.AccountData{
+					{Index: 0, Name: "Main", AddressType: "segwit_native"},
+					{Index: 1, Name: "A very long account name that should be clipped at the edge", AddressType: "legacy"},
+				}
+			}
+			m := NewSettingsModel(w, nil)
+			m.showDescriptorMenu = true
+			m.descriptorText = "wpkh([0f056943/84h/1h/0h]" + testXpub + "/<0;1>/*)#8f3a2b1c"
+			m.descriptorUR = "ur:crypto-output/taadmutaadmutaadm"
+			return m
+		},
 		"help":  func(w *MockWalletManager) screenModel { return NewHelpModel(w) },
 		"setup": func(w *MockWalletManager) screenModel { return NewWalletSetupModel(w, nil) },
 		"setup_hwi_devices": func(w *MockWalletManager) screenModel {
