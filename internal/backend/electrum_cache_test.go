@@ -3,6 +3,7 @@ package backend
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -65,10 +66,7 @@ func encodeTx(t *testing.T, tx *wire.MsgTx) (string, string) {
 
 func headerHexWithTime(ts uint32) string {
 	header := make([]byte, 80)
-	header[68] = byte(ts)
-	header[69] = byte(ts >> 8)
-	header[70] = byte(ts >> 16)
-	header[71] = byte(ts >> 24)
+	binary.LittleEndian.PutUint32(header[68:], ts)
 	return hex.EncodeToString(header)
 }
 
@@ -101,7 +99,7 @@ func (s *cacheScenario) install(f *fakeElectrum) {
 			if !ok {
 				ts = 1700000000 + height*600
 			}
-			return headerHexWithTime(uint32(ts)), true
+			return headerHexWithTime(uint32(ts)), true // #nosec G115 -- test fixture header timestamps fit in uint32
 		}
 		return nil, false
 	})
