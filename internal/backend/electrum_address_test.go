@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net"
 	"reflect"
 	"strconv"
@@ -175,9 +177,10 @@ func TestElectrumGetAddressInfo(t *testing.T) {
 		if got != nil {
 			t.Fatalf("GetAddressInfo returned %+v on error", got)
 		}
-		wantErr := "failed to parse history: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-		if err == nil || err.Error() != wantErr {
-			t.Fatalf("GetAddressInfo error = %v, want %q", err, wantErr)
+		wantPrefix := "failed to parse history: "
+		var typeErr *json.UnmarshalTypeError
+		if err == nil || !strings.HasPrefix(err.Error(), wantPrefix) || !errors.As(err, &typeErr) || typeErr.Type != reflect.TypeOf("") {
+			t.Fatalf("GetAddressInfo error = %v, want prefix %q wrapping a string *json.UnmarshalTypeError", err, wantPrefix)
 		}
 	})
 
@@ -360,9 +363,10 @@ func TestElectrumGetAddressUTXOs(t *testing.T) {
 		if got != nil {
 			t.Fatalf("GetAddressUTXOs returned %+v on error", got)
 		}
-		wantErr := "failed to parse UTXOs: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-		if err == nil || err.Error() != wantErr {
-			t.Fatalf("GetAddressUTXOs error = %v, want %q", err, wantErr)
+		wantPrefix := "failed to parse UTXOs: "
+		var typeErr *json.UnmarshalTypeError
+		if err == nil || !strings.HasPrefix(err.Error(), wantPrefix) || !errors.As(err, &typeErr) || typeErr.Type != reflect.TypeOf("") {
+			t.Fatalf("GetAddressUTXOs error = %v, want prefix %q wrapping a string *json.UnmarshalTypeError", err, wantPrefix)
 		}
 	})
 
@@ -649,9 +653,10 @@ func TestElectrumGetAddressTransactions(t *testing.T) {
 		if got != nil {
 			t.Fatalf("GetAddressTransactions returned %+v on error", got)
 		}
-		wantErr := "failed to parse history: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-		if err == nil || err.Error() != wantErr {
-			t.Fatalf("GetAddressTransactions error = %v, want %q", err, wantErr)
+		wantPrefix := "failed to parse history: "
+		var typeErr *json.UnmarshalTypeError
+		if err == nil || !strings.HasPrefix(err.Error(), wantPrefix) || !errors.As(err, &typeErr) || typeErr.Type != reflect.TypeOf("") {
+			t.Fatalf("GetAddressTransactions error = %v, want prefix %q wrapping a string *json.UnmarshalTypeError", err, wantPrefix)
 		}
 	})
 
