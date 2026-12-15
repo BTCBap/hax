@@ -15,6 +15,7 @@ import (
 type MockWalletManager struct {
 	// State
 	GetStateFn             func() wallet.WalletStateSnapshot
+	GetStateHeaderFn       func() wallet.WalletStateSnapshot
 	GetStatePtrFn          func() *wallet.WalletState
 	IsUnlockedFn           func() bool
 	GetWalletNameFn        func() string
@@ -154,6 +155,16 @@ func (m *MockWalletManager) GetState() wallet.WalletStateSnapshot {
 		return m.GetStateFn()
 	}
 	return m.state.Snapshot()
+}
+
+func (m *MockWalletManager) GetStateHeader() wallet.WalletStateSnapshot {
+	if m.GetStateHeaderFn != nil {
+		return m.GetStateHeaderFn()
+	}
+	if m.GetStateFn != nil {
+		return m.GetStateFn()
+	}
+	return m.state.HeaderSnapshot()
 }
 
 func (m *MockWalletManager) GetStatePtr() *wallet.WalletState {
