@@ -1,6 +1,8 @@
 package models
 
 import (
+	"fmt"
+
 	"errors"
 	"strings"
 	"testing"
@@ -92,6 +94,49 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			advanceToPSBTExport(&m)
 			m.psbtSigsAdded = 1
 			m.psbtSigsTotal = 2
+			return m
+		},
+		"send_fee": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeEstimates = testFeeEstimates()
+			m.feeServerName = "electrum.example.com"
+			m.feeUpdatedAt = time.Now().Add(-12 * time.Second)
+			m.estimatedSize = 141
+			m.estimatedFee = 141
+			return m
+		},
+		"send_fee_loading": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = "electrum.example.com"
+			return m
+		},
+		"send_fee_error": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = "electrum.example.com"
+			m.err = fmt.Errorf("fee estimates unavailable: a long backend error that must stay within the terminal width")
+			return m
+		},
+		"send_fee_custom": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeEstimates = testFeeEstimates()
+			m.feeServerName = "electrum.example.com"
+			m.feeUpdatedAt = time.Now().Add(-12 * time.Second)
+			m.feeLevel = FeeLevelCustom
+			m.cursor = cursorFromFeeLevel(FeeLevelCustom)
+			m.customFeeRate = 5
+			return m
+		},
+		"send_fee_editing_custom": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = strings.Repeat("long-server-name-", 8) + "example.com"
+			m.editingCustom = true
+			m.customFeeInput.Focus()
+			m.customFeeInput.SetValue("5")
 			return m
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
