@@ -125,9 +125,30 @@ func setLabel(labels *map[string]string, key, label string) {
 	(*labels)[key] = label
 }
 
-// ExportLabelsBIP329 exports transaction and address labels, and frozen
-// coins as outputs with spendable:false, in BIP-329 JSON Lines format,
-// sorted for stable output.
+// maxBIP329InputIndex bounds the vin index accepted in a BIP-329 input ref.
+const maxBIP329InputIndex = 100000
+
+// bip329InputRef formats the reference of input vin in transaction txid.
+func bip329InputRef(txid string, vin uint32) string {
+	return outpointKey(strings.ToLower(txid), vin)
+}
+
+// inputPrevAddress returns the previous output address of vin, falling back
+// to the cached previous transaction when Prevout is missing.
+func inputPrevAddress(txs map[string]api.Transaction, vin api.Vin) string {
+	if vin.Prevout != nil {
+		return vin.Prevout.ScriptpubkeyAddress
+	}
+	prev, ok := txs[strings.ToLower(vin.TxID)]
+	if !ok || uint64(vin.Vout) >= uint64(len(prev.Vout)) {
+		return ""
+	}
+	return prev.Vout[vin.Vout].ScriptpubkeyAddress
+}
+
+// ExportLabelsBIP329 exports transaction and address labels, frozen coins
+// as outputs with spendable:false, and input labels for coins this wallet
+// spends, in BIP-329 JSON Lines format, sorted for stable output.
 func (m *WalletManager) ExportLabelsBIP329() (string, error) {
 	if !m.unlocked {
 		return "", fmt.Errorf("wallet is locked")
@@ -148,10 +169,11 @@ func (m *WalletManager) ExportLabelsBIP329() (string, error) {
 	for ref := range m.data.FrozenOutputs {
 		recs = append(recs, bip329Record{Type: "output", Ref: ref, Spendable: &notSpendable})
 	}
+	recs = append(recs, m.bip329InputRecordsLocked()...)
 	if len(recs) == 0 {
 		return "", ErrNoLabels
 	}
-	order := map[string]int{"tx": 0, "addr": 1, "output": 2}
+	order := map[string]int{"tx": 0, "addr": 1, "output": 2, "input": 3}
 	sort.Slice(recs, func(i, j int) bool {
 		if recs[i].Type != recs[j].Type {
 			return order[recs[i].Type] < order[recs[j].Type]
@@ -170,6 +192,73 @@ func (m *WalletManager) ExportLabelsBIP329() (string, error) {
 	}
 
 	return output.String(), nil
+}
+
+// bip329InputRecordsLocked emits an input record for each input of a
+// cached wallet transaction that spends one of our coins and has a label.
+// Callers hold dataMu.
+func (m *WalletManager) bip329InputRecordsLocked() []bip329Record {
+	if m.cache == nil || m.data == nil {
+		return nil
+	}
+	txs := m.cache.GetTransactionsForDisplay()
+	if len(txs) == 0 {
+		return nil
+	}
+	ourAddrs := make(map[string]bool)
+	for _, acc := range m.data.Accounts {
+		for _, addr := range acc.Addresses {
+			ourAddrs[addr.Address] = true
+		}
+	}
+	byID := make(map[string]api.Transaction, len(txs))
+	for _, tx := range txs {
+		byID[strings.ToLower(tx.TxID)] = tx
+	}
+	seen := make(map[string]bool)
+	var recs []bip329Record
+	for _, tx := range txs {
+		for i, vin := range tx.Vin {
+			if i >= maxBIP329InputIndex {
+				break
+			}
+			prevAddr := inputPrevAddress(byID, vin)
+			if prevAddr == "" || !ourAddrs[prevAddr] {
+				continue
+			}
+			ref := bip329InputRef(tx.TxID, uint32(i)) // #nosec G115 -- capped below maxBIP329InputIndex
+			if seen[ref] {
+				continue
+			}
+			label := m.coinLabelLocked(vin.TxID, prevAddr)
+			if label == "" {
+				continue
+			}
+			seen[ref] = true
+			recs = append(recs, bip329Record{Type: "input", Ref: ref, Label: strPtr(label)})
+		}
+	}
+	return recs
+}
+
+// coinLabelLocked returns the label of the coin an input spends: the address
+// label of the previous output, else the previous transaction's label.
+// Callers hold dataMu.
+func (m *WalletManager) coinLabelLocked(prevTxID, prevAddr string) string {
+	if m.data == nil {
+		return ""
+	}
+	if prevAddr != "" {
+		for _, acc := range m.data.Accounts {
+			if label := acc.Labels[prevAddr]; label != "" {
+				return label
+			}
+		}
+	}
+	if prevTxID != "" && m.data.TransactionLabels != nil {
+		return m.data.TransactionLabels[prevTxID]
+	}
+	return ""
 }
 
 // bip329Record is one line of a BIP-329 export. Label and Spendable are
