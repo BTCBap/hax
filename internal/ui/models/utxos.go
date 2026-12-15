@@ -125,10 +125,11 @@ type UTXOsModel struct {
 	configManager *config.ConfigManager
 
 	// Data - using cached state only (no network calls)
-	utxos       []api.UTXO
-	loading     bool
-	err         error
-	chainHeight int64
+	utxos         []api.UTXO
+	filteredUTXOs []api.UTXO
+	loading       bool
+	err           error
+	chainHeight   int64
 
 	// Current page
 	page         []utxoDisplayRow
@@ -321,8 +322,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "c":
 			// Copy selected UTXO outpoint (txid:vout)
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				utxo := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				utxo := m.filteredUTXOs[idx]
 				outpoint := fmt.Sprintf("%s:%d", utxo.TxID, utxo.Vout)
 				cmd, err := copyToClipboard(outpoint)
 				if err == nil || cmd != nil {
@@ -338,8 +339,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "e":
 			// Enter label edit mode for selected UTXO
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				utxo := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				utxo := m.filteredUTXOs[idx]
 				m.editMode = true
 				m.editTxID = utxo.TxID
 				existingLabel := m.walletManager.GetTransactionLabel(utxo.TxID)
@@ -351,8 +352,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "f":
 			// Freeze or unfreeze the selected coin
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				u := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				u := m.filteredUTXOs[idx]
 				frozen := !m.walletManager.IsUTXOFrozen(u.TxID, u.Vout)
 				if err := m.walletManager.SetUTXOFrozen(u.TxID, u.Vout, frozen); err != nil {
 					m.err = fmt.Errorf("failed to freeze coin: %v", err)
@@ -399,7 +400,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		case "right", "l":
 			// Next page
-			maxPage := (len(m.utxos) - 1) / m.itemsPerPage
+			maxPage := (len(m.filteredUTXOs) - 1) / m.itemsPerPage
 			if m.currentPage < maxPage {
 				m.currentPage++
 				m.sortAndUpdateTable()
@@ -448,6 +449,7 @@ func (m *UTXOsModel) setSort(key utxoSortKey) {
 	m.sortAscending = false
 }
 
+// getAbsoluteIndex maps the cursor to an index into filteredUTXOs.
 func (m *UTXOsModel) getAbsoluteIndex() int {
 	return m.currentPage*m.itemsPerPage + m.selectedIdx
 }
@@ -519,29 +521,9 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 	})
 	m.utxos = sortedUTXOs
 
-	maxPage := 0
-	if len(m.utxos) > 0 {
-		maxPage = (len(m.utxos) - 1) / m.itemsPerPage
-	}
-	if m.currentPage > maxPage {
-		m.currentPage = maxPage
-	}
-	if m.currentPage < 0 {
-		m.currentPage = 0
-	}
-
-	startIdx := m.currentPage * m.itemsPerPage
-	endIdx := startIdx + m.itemsPerPage
-	if startIdx > len(m.utxos) {
-		startIdx = len(m.utxos)
-	}
-	if endIdx > len(m.utxos) {
-		endIdx = len(m.utxos)
-	}
-
 	changeAddresses := m.changeAddresses()
-	page := make([]utxoDisplayRow, 0, endIdx-startIdx)
-	for _, utxo := range m.utxos[startIdx:endIdx] {
+	allRows := make([]utxoDisplayRow, 0, len(m.utxos))
+	for _, utxo := range m.utxos {
 		row := utxoDisplayRow{
 			utxo:      utxo,
 			frozen:    m.walletManager.IsUTXOFrozen(utxo.TxID, utxo.Vout),
@@ -552,9 +534,46 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 		}
 		row.change = changeAddresses[strings.ToLower(row.address)]
 		row.label = sanitizeLine(m.walletManager.GetTransactionLabel(utxo.TxID))
-		page = append(page, row)
+		allRows = append(allRows, row)
 	}
-	m.page = page
+
+	filteredRows := allRows
+	if m.filterText != "" {
+		needle := strings.ToLower(m.filterText)
+		filteredRows = make([]utxoDisplayRow, 0, len(allRows))
+		for _, row := range allRows {
+			if strings.Contains(strings.ToLower(row.address), needle) ||
+				strings.Contains(strings.ToLower(row.label), needle) ||
+				strings.Contains(strings.ToLower(row.utxo.TxID), needle) {
+				filteredRows = append(filteredRows, row)
+			}
+		}
+	}
+	m.filteredUTXOs = make([]api.UTXO, len(filteredRows))
+	for i, row := range filteredRows {
+		m.filteredUTXOs[i] = row.utxo
+	}
+
+	maxPage := 0
+	if len(filteredRows) > 0 {
+		maxPage = (len(filteredRows) - 1) / m.itemsPerPage
+	}
+	if m.currentPage > maxPage {
+		m.currentPage = maxPage
+	}
+	if m.currentPage < 0 {
+		m.currentPage = 0
+	}
+
+	startIdx := m.currentPage * m.itemsPerPage
+	endIdx := startIdx + m.itemsPerPage
+	if startIdx > len(filteredRows) {
+		startIdx = len(filteredRows)
+	}
+	if endIdx > len(filteredRows) {
+		endIdx = len(filteredRows)
+	}
+	m.page = filteredRows[startIdx:endIdx]
 
 	if m.selectedIdx >= len(m.page) {
 		m.selectedIdx = len(m.page) - 1
