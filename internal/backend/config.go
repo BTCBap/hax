@@ -73,7 +73,7 @@ type SavedServer struct {
 // only when they name a known public server for that network.
 func (s SavedServer) MatchesNetwork(network string) bool {
 	network = NormalizeNetwork(network)
-	if network == "" {
+	if network != "mainnet" && network != "testnet" {
 		return false
 	}
 	if s.Network != "" {

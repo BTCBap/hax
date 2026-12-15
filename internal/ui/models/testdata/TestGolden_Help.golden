@@ -28,12 +28,12 @@ Help  0%
 │      F           Fee estimates from the current server                                           │
 │      t           Settings                                                                        │
 │      z           hide amounts (stealth mode)                                                     │
+│      O           Switch Electrum server / manage saved servers                                   │
 │      T           Re-trust a changed server key (when shown)                                      │
 │                                                                                                  │
 │    Receive                                                                                       │
 │      esc/q       Back                                                                            │
 │      c           Copy address to clipboard                                                       │
-│      ←/→         Previous / next address                                                         │
 │                                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 ↑/↓ scroll • esc back

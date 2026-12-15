@@ -11,6 +11,7 @@ import (
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
+	"github.com/BTCBap/hax/internal/config"
 	"github.com/BTCBap/hax/internal/ui/styles"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -1065,4 +1066,211 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	if !strings.Contains(stripANSI(statusView), "Explorer links are off in config") {
 		t.Fatalf("explorer off status missing:\n%s", stripANSI(statusView))
 	}
+}
+
+func newSwitcherLayoutModel(w *MockWalletManager, network string) ServerSwitcherModel {
+	w.GetNetworkFn = func() string { return network }
+	m := NewServerSwitcherModel(w, nil, StateMainDashboard)
+	m.width, m.height = 80, 24
+	return m
+}
+
+func switcherLayoutConfig() *config.AppConfig {
+	return &config.AppConfig{
+		Version: 1,
+		Backend: &backend.BackendConfig{
+			Type:     backend.BackendTypeElectrum,
+			Network:  "mainnet",
+			Electrum: &backend.ElectrumConfig{Host: "active.example", Port: 50002, UseSSL: true},
+		},
+		SavedServers: []backend.SavedServer{
+			{Name: "Local Fulcrum with a long name", Host: "fulcrum.local.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+			{Name: "Tor Node", Host: "abcdefghijklmnopqrstuvwxyz0123456789.onion", Port: 50002, UseSSL: true, UseTor: true, Network: "mainnet"},
+		},
+		RecentServers: []backend.SavedServer{
+			{Name: "Recent Main", Host: "recent.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+			{Name: "Recent Test", Host: "recent-test.example", Port: 40002, UseSSL: true, Network: "testnet"},
+		},
+	}
+}
+
+func TestServerSwitcherLayoutStable(t *testing.T) {
+	m := newSwitcherLayoutModel(NewMockWalletManager(), "mainnet")
+	m.cfg = switcherLayoutConfig()
+	m.rebuildEntries()
+	m.clampCursor()
+
+	base := m.View()
+	if got := requireLineCount(t, base); got != switcherViewHeight {
+		t.Fatalf("list lines = %d, want %d", got, switcherViewHeight)
+	}
+	wantTitle := requireTextPosition(t, base, "Server Switcher")
+	wantSubtitle := requireTextPosition(t, base, "Choose an Electrum server")
+	wantCurrent := requireTextPosition(t, base, "Current:")
+	wantDetail := requireTextPosition(t, base, "Selected:")
+	wantHelp := requireTextPosition(t, base, "↑/↓ navigate")
+	assertFits(t, base, 80)
+	if strings.Contains(stripANSI(base), "TESTNET4") || strings.Contains(strings.ToUpper(stripANSI(base)), "MAINNET") {
+		t.Fatalf("mainnet switcher shows a network badge:\n%s", stripANSI(base))
+	}
+
+	// Scrolling the cursor changes rows in place without moving the frame.
+	for i := range m.entries {
+		m.cursor = i
+		m.clampCursor()
+		view := m.View()
+		if got := requireLineCount(t, view); got != switcherViewHeight {
+			t.Fatalf("cursor %d: %d lines, want %d", i, got, switcherViewHeight)
+		}
+		for _, check := range []struct {
+			text string
+			want viewPosition
+		}{
+			{"Server Switcher", wantTitle},
+			{"Choose an Electrum server", wantSubtitle},
+			{"Current:", wantCurrent},
+			{"Selected:", wantDetail},
+			{"↑/↓ navigate", wantHelp},
+		} {
+			if got := requireTextPosition(t, view, check.text); got != check.want {
+				t.Fatalf("cursor %d: %q moved from %+v to %+v", i, check.text, check.want, got)
+			}
+		}
+		assertFits(t, view, 80)
+	}
+
+	// Error, status and confirm prompts share the fixed prompt row.
+	promptLine := wantDetail.line + 1
+	for name, mutate := range map[string]func(*ServerSwitcherModel){
+		"error": func(m *ServerSwitcherModel) {
+			m.err = "Server not changed: connection refused by the selected server endpoint"
+		},
+		"status": func(m *ServerSwitcherModel) {
+			m.status = "Added Local Fulcrum"
+		},
+		"confirm": func(m *ServerSwitcherModel) {
+			m.mode = modeSwitcherConfirmRemove
+			m.pendingRemove = m.cfg.SavedServers[0]
+			m.pendingRemoveIndex = 0
+		},
+	} {
+		t.Run("list_"+name, func(t *testing.T) {
+			c := m
+			mutate(&c)
+			view := c.View()
+			if got := requireLineCount(t, view); got != switcherViewHeight {
+				t.Fatalf("lines = %d, want %d", got, switcherViewHeight)
+			}
+			var prompt string
+			switch name {
+			case "error":
+				prompt = "Server not changed"
+			case "status":
+				prompt = "Added Local Fulcrum"
+			default:
+				prompt = "Remove saved server"
+			}
+			if pos := requireTextPosition(t, view, prompt); pos.line != promptLine {
+				t.Fatalf("%s prompt line = %d, want %d", name, pos.line, promptLine)
+			}
+			if pos := requireTextPosition(t, view, "Server Switcher"); pos != wantTitle {
+				t.Fatalf("title moved to %+v", pos)
+			}
+			if pos := requireTextPosition(t, view, "Selected:"); pos != wantDetail {
+				t.Fatalf("detail line moved to %+v", pos)
+			}
+			assertFits(t, view, 80)
+		})
+	}
+
+	// Add/edit form keeps every field and help line in place while typing or
+	// showing an error.
+	form := newSwitcherLayoutModel(NewMockWalletManager(), "mainnet")
+	form.openForm(false)
+	empty := form.View()
+	if got := requireLineCount(t, empty); got != switcherViewHeight {
+		t.Fatalf("form lines = %d, want %d", got, switcherViewHeight)
+	}
+	wantName := requireTextPosition(t, empty, "Name:")
+	wantHost := requireTextPosition(t, empty, "Host:")
+	wantPort := requireTextPosition(t, empty, "Port:")
+	wantTotals := requireTextPosition(t, empty, "Use Tor")
+	wantFormHelp := requireTextPosition(t, empty, "↑/↓ field")
+	for _, variant := range []struct {
+		name   string
+		mutate func(*ServerSwitcherModel)
+	}{
+		{"typed", func(m *ServerSwitcherModel) {
+			m.formName.SetValue("A very long saved server name that exceeds the cell")
+			m.formHost.SetValue("a-very-long-host-name.example.onion")
+			m.formPort.SetValue("65535")
+		}},
+		{"error", func(m *ServerSwitcherModel) {
+			m.err = "Invalid host: host must not contain credentials or another host"
+		}},
+	} {
+		c := form
+		variant.mutate(&c)
+		view := c.View()
+		if got := requireLineCount(t, view); got != switcherViewHeight {
+			t.Fatalf("form %s lines = %d, want %d", variant.name, got, switcherViewHeight)
+		}
+		for _, check := range []struct {
+			text string
+			want viewPosition
+		}{
+			{"Name:", wantName},
+			{"Host:", wantHost},
+			{"Port:", wantPort},
+			{"Use Tor", wantTotals},
+			{"↑/↓ field", wantFormHelp},
+		} {
+			if got := requireTextPosition(t, view, check.text); got != check.want {
+				t.Fatalf("form %s: %q moved from %+v to %+v", variant.name, check.text, check.want, got)
+			}
+		}
+		assertFits(t, view, 80)
+	}
+
+	// Re-trust prompt fits at 80x24 and keeps its frame when an error appears.
+	pin := newSwitcherLayoutModel(NewMockWalletManager(), "mainnet")
+	pin.mode = modeSwitcherPinPrompt
+	pin.pinMismatch = &backend.PinMismatchError{
+		Server:    "new.example:50003",
+		Pinned:    strings.Repeat("a", 64),
+		Presented: strings.Repeat("b", 64),
+	}
+	pinView := pin.View()
+	if got := requireLineCount(t, pinView); got != switcherViewHeight {
+		t.Fatalf("pin lines = %d, want %d", got, switcherViewHeight)
+	}
+	wantPinTitle := requireTextPosition(t, pinView, "Server Key Changed")
+	wantTrust := requireTextPosition(t, pinView, "Trust the new key")
+	assertFits(t, pinView, 80)
+	if !strings.Contains(stripANSI(pinView), "Previously trusted") || !strings.Contains(stripANSI(pinView), "Now presented") {
+		t.Fatalf("pin prompt missing fingerprints:\n%s", stripANSI(pinView))
+	}
+	pin.err = "Could not update trusted key: disk full"
+	pinErrView := pin.View()
+	if got := requireLineCount(t, pinErrView); got != switcherViewHeight {
+		t.Fatalf("pin error lines = %d, want %d", got, switcherViewHeight)
+	}
+	if got := requireTextPosition(t, pinErrView, "Server Key Changed"); got != wantPinTitle {
+		t.Fatalf("pin title moved to %+v", got)
+	}
+	if got := requireTextPosition(t, pinErrView, "Trust the new key"); got != wantTrust {
+		t.Fatalf("pin prompt moved to %+v", got)
+	}
+	assertFits(t, pinErrView, 80)
+
+	// Testnet is badged; mainnet stays unbadged.
+	testnet := newSwitcherLayoutModel(NewMockWalletManager(), "testnet4")
+	testnetView := testnet.View()
+	if !strings.Contains(stripANSI(testnetView), "TESTNET4") {
+		t.Fatalf("testnet switcher missing TESTNET4 badge:\n%s", stripANSI(testnetView))
+	}
+	if strings.Contains(strings.ToLower(stripANSI(testnetView)), "real bitcoin") {
+		t.Fatalf("switcher contains a mainnet label:\n%s", stripANSI(testnetView))
+	}
+	assertFits(t, testnetView, 80)
 }

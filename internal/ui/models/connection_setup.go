@@ -127,7 +127,12 @@ func (m *ConnectionSetupModel) setNetwork(network string) {
 
 // BackendChosenMsg asks the root model to apply the saved backend config to
 // the wallet manager and return to the unlock screen.
-type BackendChosenMsg struct{ Then AppState }
+type BackendChosenMsg struct {
+	Then AppState
+	// FallbackBackend, when set, is written back to config if applying the
+	// newly saved backend fails so the file matches the running connection.
+	FallbackBackend *backend.BackendConfig
+}
 
 // NewConnectionSetupModel creates a new connection setup model
 func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettings bool) ConnectionSetupModel {

@@ -178,3 +178,73 @@ func TestConnectionSetup_RPCConfigIncludesCookieFile(t *testing.T) {
 		t.Fatalf("expected RPC backend, got %s", cfg.Type)
 	}
 }
+
+func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers(t *testing.T) {
+	cfg := &config.AppConfig{
+		Version:         1,
+		Backend:         testElectrumBackend("mainnet", "main.example", 50002),
+		AutoLockMinutes: 15,
+		StealthMode:     true,
+		RecentServers: []backend.SavedServer{
+			{Name: "Main Recent", Host: "main-recent.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+			{Name: "Test Recent", Host: "test-recent.example", Port: 40002, UseSSL: true, Network: "testnet"},
+			{Name: "Legacy Main Public", Host: "electrum.blockstream.info", Port: 50002, UseSSL: true},
+			{Name: "Legacy Test Public", Host: "mempool.space", Port: 40002, UseSSL: true},
+			{Name: "Legacy Unknown", Host: "unknown.example", Port: 50001},
+		},
+		SavedServers: []backend.SavedServer{
+			{Name: "Main Saved", Host: "main-saved.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+		},
+	}
+	cm := newSwitcherConfigManager(t, cfg)
+	m := NewConnectionSetupModel(cm, false)
+
+	names := func(servers []backend.SavedServer) []string {
+		out := make([]string, len(servers))
+		for i, s := range servers {
+			out[i] = s.Name
+		}
+		return out
+	}
+	if got := names(m.recentServers); len(got) != 2 || got[0] != "Test Recent" || got[1] != "Legacy Test Public" {
+		t.Fatalf("default testnet recent servers = %v", got)
+	}
+
+	m.setNetwork("mainnet")
+	if got := names(m.recentServers); len(got) != 2 || got[0] != "Main Recent" || got[1] != "Legacy Main Public" {
+		t.Fatalf("mainnet recent servers = %v", got)
+	}
+
+	// Delete the first mainnet recent entry from the list.
+	m.step = StepConfigureElectrum
+	m.cursor = len(backend.PublicElectrumServers["mainnet"])
+	m.customServer = false
+	model, _ := m.Update(keyRunes("x"))
+	m = model.(ConnectionSetupModel)
+	if got := names(m.recentServers); len(got) != 1 || got[0] != "Legacy Main Public" {
+		t.Fatalf("recent servers after delete = %v", got)
+	}
+
+	loaded, err := cm.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rs := range loaded.RecentServers {
+		if rs.Host == "main-recent.example" {
+			t.Fatal("deleted recent server still in config")
+		}
+	}
+	if len(loaded.RecentServers) != 4 {
+		t.Fatalf("config recent count = %d, want 4", len(loaded.RecentServers))
+	}
+	if loaded.AutoLockMinutes != 15 || !loaded.StealthMode || len(loaded.SavedServers) != 1 ||
+		loaded.SavedServers[0].Name != "Main Saved" {
+		t.Fatalf("deleting a recent server changed other config: %+v", loaded)
+	}
+
+	// Other networks' recent entries remain available in the model.
+	m.setNetwork("testnet")
+	if got := names(m.recentServers); len(got) != 2 || got[0] != "Test Recent" || got[1] != "Legacy Test Public" {
+		t.Fatalf("testnet recent servers after mainnet delete = %v", got)
+	}
+}

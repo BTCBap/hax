@@ -45,6 +45,7 @@ const (
 	StateFees
 	StateSettings
 	StateHelp
+	StateServerSwitcher
 )
 
 const (
@@ -110,6 +111,7 @@ type RootModel struct {
 	feesModel               screenModel
 	settingsModel           screenModel
 	helpModel               screenModel
+	serverSwitcherModel     screenModel
 
 	alertModel alert.AlertModel
 
@@ -152,7 +154,7 @@ const (
 // usesRootViewport reports whether the active screen should use root-level overflow scrolling.
 func (m RootModel) usesRootViewport() bool {
 	switch m.state {
-	case StateAddresses, StateSend, StateSettings, StateWalletSetup, StateHelp, StateUTXOs, StateFees, StateTransactionHistory:
+	case StateAddresses, StateSend, StateSettings, StateWalletSetup, StateHelp, StateUTXOs, StateFees, StateTransactionHistory, StateServerSwitcher:
 		return false
 	default:
 		return true
@@ -316,6 +318,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, tea.Batch(cmds...)
 		}
+		if msg.String() == "O" && m.canOpenServerSwitcher() {
+			return m.Update(NavigateMsg{Target: StateServerSwitcher})
+		}
 
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -326,7 +331,7 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		styles.SetDarkBackground(msg.IsDark())
 		cmds = append(cmds, m.refreshTheme())
 	case BackendChosenMsg:
-		return m, m.applySavedBackend(msg.Then)
+		return m, m.applySavedBackend(msg.Then, msg.FallbackBackend)
 	case ChooseServerMsg:
 		m.setupNetwork = msg.Network
 		return m.Update(NavigateMsg{Target: StateConnectionSetup})
@@ -338,7 +343,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		var restart tea.Cmd
 		m, restart = m.restartListener()
-		return m, tea.Batch(restart, Navigate(msg.Then))
+		m.clearPerServerCaches()
+		navModel, navCmd := m.Update(NavigateMsg{
+			Target:  msg.Then,
+			Refresh: msg.Then == StateMainDashboard,
+		})
+		return navModel, tea.Batch(restart, navCmd)
 	case NavigateMsg:
 		prevState := m.state
 
@@ -352,6 +362,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.Target != StateConnectionSetup {
 			m.connectionSetupModel = nil
+		}
+		if msg.Target != StateServerSwitcher {
+			m.serverSwitcherModel = nil
 		}
 
 		m.state = msg.Target
@@ -439,6 +452,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.helpModel = NewHelpModel(m.walletManager)
 				isNewModel = true
 			}
+		case StateServerSwitcher:
+			m.serverSwitcherModel = NewServerSwitcherModel(m.walletManager, m.configManager, prevState)
+			isNewModel = true
 		}
 
 		updateAlertAndReturn := func(otherCmd tea.Cmd) (RootModel, tea.Cmd) {
@@ -778,6 +794,7 @@ func (m *RootModel) refreshTheme() tea.Cmd {
 	update(&m.feesModel)
 	update(&m.settingsModel)
 	update(&m.helpModel)
+	update(&m.serverSwitcherModel)
 	return tea.Batch(cmds...)
 }
 
@@ -858,6 +875,8 @@ func (m RootModel) getActiveModel() screenModel {
 		return m.settingsModel
 	case StateHelp:
 		return m.helpModel
+	case StateServerSwitcher:
+		return m.serverSwitcherModel
 	default:
 		return nil
 	}
@@ -894,6 +913,8 @@ func (m *RootModel) setActiveModel(state AppState, model screenModel) {
 		m.settingsModel = model
 	case StateHelp:
 		m.helpModel = model
+	case StateServerSwitcher:
+		m.serverSwitcherModel = model
 	}
 }
 
@@ -950,6 +971,7 @@ func (m RootModel) renderContent() string {
 		StateFees:               "Fees",
 		StateSettings:           "Settings",
 		StateHelp:               "Help",
+		StateServerSwitcher:     "ServerSwitcher",
 	}
 
 	model := m.getActiveModel()
@@ -1038,7 +1060,7 @@ func renderScrollableView(height, scrollOffset int, header, content, footer stri
 // applySavedBackend switches the wallet manager to the backend saved in
 // config, then returns to the unlock screen. Errors are left for the next
 // unlock attempt to report.
-func (m RootModel) applySavedBackend(then AppState) tea.Cmd {
+func (m RootModel) applySavedBackend(then AppState, fallback *backend.BackendConfig) tea.Cmd {
 	wm, cm := m.walletManager, m.configManager
 	return func() tea.Msg {
 		if wm == nil || cm == nil {
@@ -1057,8 +1079,51 @@ func (m RootModel) applySavedBackend(then AppState) tea.Cmd {
 		}
 		if err != nil {
 			debugLog("[ROOT] apply backend: %v", err)
+			if fallback != nil {
+				if current, loadErr := cm.Load(); loadErr == nil && current != nil {
+					current.Backend = fallback
+					if saveErr := cm.Save(current); saveErr != nil {
+						debugLog("[ROOT] restore previous backend config: %v", saveErr)
+					}
+				}
+			}
 		}
 		return BackendChangedMsg{Then: then, Err: err}
+	}
+}
+
+// canOpenServerSwitcher reports whether the global server switcher shortcut
+// may fire on the current screen.
+func (m RootModel) canOpenServerSwitcher() bool {
+	if m.walletManager == nil || !m.walletManager.IsUnlocked() {
+		return false
+	}
+	switch m.state {
+	case StateSplash, StateWalletSetup, StateUnlock, StateConnectionSetup, StateServerSwitcher:
+		return false
+	}
+	return !modelCapturesTextInput(m.getActiveModel())
+}
+
+// clearPerServerCaches drops UI state derived from the previous server so the
+// next screen activation reads it from the newly connected backend.
+func (m *RootModel) clearPerServerCaches() {
+	m.transactionHistoryModel = nil
+	m.addressesModel = nil
+	m.utxosModel = nil
+	m.feesModel = nil
+	m.settingsModel = nil
+	m.connectionSetupModel = nil
+	m.receiveModel = nil
+	m.sendModel = nil
+	switch dm := m.mainDashboardModel.(type) {
+	case MainDashboardModel:
+		m.mainDashboardModel = dm.resetForBackendSwitch()
+	case *MainDashboardModel:
+		if dm != nil {
+			reset := dm.resetForBackendSwitch()
+			m.mainDashboardModel = &reset
+		}
 	}
 }
 
