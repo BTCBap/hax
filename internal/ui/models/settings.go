@@ -336,23 +336,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					m.cosignerImportError = ""
 				}
 				return m, nil
-			case "up", "k":
-				m.scrollOffset -= 3
-				if m.scrollOffset < 0 {
-					m.scrollOffset = 0
-				}
-				return m, nil
-			case "down", "j":
-				m.scrollOffset += 3
-				return m, nil
-			case "pgup":
-				m.scrollOffset -= m.height / 2
-				if m.scrollOffset < 0 {
-					m.scrollOffset = 0
-				}
-				return m, nil
-			case "pgdown":
-				m.scrollOffset += m.height / 2
+			case "up", "k", "down", "j", "pgup", "pgdown":
+				handleScrollKey(msg.String(), &m.scrollOffset, m.height)
 				return m, nil
 			}
 			return m, nil
@@ -806,20 +791,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 			m.copiedTime = time.Now()
 			cmds = append(cmds, m.animateTick())
-		case "up", "k":
-			m.scrollOffset -= 3
-			if m.scrollOffset < 0 {
-				m.scrollOffset = 0
-			}
-		case "down", "j":
-			m.scrollOffset += 3
-		case "pgup":
-			m.scrollOffset -= m.height / 2
-			if m.scrollOffset < 0 {
-				m.scrollOffset = 0
-			}
-		case "pgdown":
-			m.scrollOffset += m.height / 2
+		case "up", "k", "down", "j", "pgup", "pgdown":
+			handleScrollKey(msg.String(), &m.scrollOffset, m.height)
 		}
 	}
 	return m, tea.Batch(cmds...)

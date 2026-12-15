@@ -252,13 +252,9 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 func (m *SendModel) handleRecipientList(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+		m.cursor = moveCursor(m.cursor, -1, len(m.recipients))
 	case "down", "j":
-		if m.cursor < len(m.recipients)-1 {
-			m.cursor++
-		}
+		m.cursor = moveCursor(m.cursor, 1, len(m.recipients))
 	case "d", "delete", "backspace":
 		// Delete selected recipient
 		if m.cursor < len(m.recipients) && len(m.recipients) > 1 {
@@ -347,13 +343,9 @@ func (m *SendModel) handleRecipientList(msg tea.KeyPressMsg) (screenModel, tea.C
 func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+		m.cursor = moveCursor(m.cursor, -1, len(m.utxos))
 	case "down", "j":
-		if m.cursor < len(m.utxos)-1 {
-			m.cursor++
-		}
+		m.cursor = moveCursor(m.cursor, 1, len(m.utxos))
 	case "space", "enter":
 		if m.sendAll {
 			m.forceSelectAllUTXOs()

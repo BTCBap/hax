@@ -679,20 +679,8 @@ func (m WalletSetupModel) handleMultisigReview(msg tea.KeyPressMsg) (screenModel
 	case "esc":
 		m.scrollOffset = 0
 		m.step = m.getPreviousStep()
-	case "up", "k":
-		m.scrollOffset -= 3
-		if m.scrollOffset < 0 {
-			m.scrollOffset = 0
-		}
-	case "down", "j":
-		m.scrollOffset += 3
-	case "pgup":
-		m.scrollOffset -= m.height / 2
-		if m.scrollOffset < 0 {
-			m.scrollOffset = 0
-		}
-	case "pgdown":
-		m.scrollOffset += m.height / 2
+	case "up", "k", "down", "j", "pgup", "pgdown":
+		handleScrollKey(msg.String(), &m.scrollOffset, m.height)
 	}
 	return m, nil
 }
