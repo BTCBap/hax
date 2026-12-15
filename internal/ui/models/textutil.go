@@ -5,6 +5,8 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+
+	"github.com/BTCBap/hax/internal/ui/styles"
 )
 
 // truncateRunes shortens s to at most max runes, replacing the tail with
@@ -64,4 +66,10 @@ func wrapWords(text string, width int) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// dimKeyHint renders a dim sentence with the key styled like a help footer key.
+func dimKeyHint(prefix, key, suffix string) string {
+	return styles.DimText.Render(prefix) + styles.HelpKeyStyle.Render(key) +
+		styles.DimText.Render(suffix)
 }

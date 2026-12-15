@@ -588,7 +588,8 @@ func (m MainDashboardModel) viewGrid() string {
 // renderRecentTransactions renders a compact list of recent transactions
 func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, blockHeight int64) string {
 	if len(m.recentTxs) == 0 {
-		return styles.DimText.Render("No transactions yet")
+		return styles.DimText.Render("No payments yet.") + "\n" +
+			dimKeyHint("Press ", "r", " to receive your first one.")
 	}
 
 	// Get our addresses for transaction analysis
