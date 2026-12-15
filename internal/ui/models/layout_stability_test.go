@@ -1066,3 +1066,28 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 		t.Fatalf("explorer off status missing:\n%s", stripANSI(statusView))
 	}
 }
+
+// The spent-from attribution must stay inside the fixed detail reserve.
+func TestTxFlowSpentFromLayoutStable(t *testing.T) {
+	var wantLines int
+	var wantInputs, wantOutputs viewPosition
+	for i, spent := range []string{"", "cold coin", strings.Repeat("a very long coin label ", 8)} {
+		flow := txFlowFixture(3, 3)
+		flow.Inputs[0].SpentFrom = spent
+		v := TxFlowView{Flow: flow, Width: 80, Height: 24, Side: FlowInput}
+		view := v.View()
+		lines := requireLineCount(t, view)
+		inputs := requireTextPosition(t, view, "Inputs")
+		outputs := requireTextPosition(t, view, "Outputs")
+		if i == 0 {
+			wantLines, wantInputs, wantOutputs = lines, inputs, outputs
+		} else if lines != wantLines || inputs != wantInputs || outputs != wantOutputs {
+			t.Fatalf("spent-from %d: layout moved (%d lines, Inputs %+v, Outputs %+v)",
+				i, lines, inputs, outputs)
+		}
+		assertFits(t, view, 80)
+		if spent != "" && !strings.Contains(stripANSI(view), "spent from ") {
+			t.Fatalf("spent-from %d missing from details:\n%s", i, stripANSI(view))
+		}
+	}
+}

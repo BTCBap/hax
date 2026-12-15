@@ -270,3 +270,37 @@ func TestBIP329_InputRecordsRoundTrip(t *testing.T) {
 		t.Fatalf("round trip changed export:\nfirst:\n%s\nsecond:\n%s", out1, out2)
 	}
 }
+
+func TestGetSpentCoinLabelPrecedence(t *testing.T) {
+	m, addrs := labelTestWallet(t)
+	our := addrs[0]
+	prev := strings.Repeat("a1", 32)
+	spend := strings.Repeat("c3", 32)
+	m.cache.SetTransactions([]api.Transaction{{
+		TxID: spend,
+		Vin: []api.Vin{{TxID: prev, Vout: 0, Prevout: &api.Vout{
+			ScriptpubkeyAddress: our, Value: 100_000}}},
+	}})
+	if got := m.GetSpentCoinLabel(spend, 0, prev, our); got != "" {
+		t.Fatalf("unlabeled coin = %q, want empty", got)
+	}
+	if err := m.SetTransactionLabel(prev, "rent"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetSpentCoinLabel(spend, 0, prev, our); got != "rent" {
+		t.Fatalf("transaction label = %q, want rent", got)
+	}
+	if err := m.SetAddressLabel(our, "savings"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetSpentCoinLabel(spend, 0, prev, our); got != "savings" {
+		t.Fatalf("address label = %q, want savings", got)
+	}
+	if _, err := m.ImportLabelsBIP329(
+		`{"type":"input","ref":"` + spend + `:0","label":"vault"}` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.GetSpentCoinLabel(spend, 0, prev, our); got != "vault" {
+		t.Fatalf("input label = %q, want vault", got)
+	}
+}

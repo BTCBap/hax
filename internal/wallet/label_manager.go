@@ -71,6 +71,15 @@ func (m *WalletManager) GetAddressLabel(address string) string {
 	return ""
 }
 
+// GetSpentCoinLabel returns the label of the coin spent by input vin of
+// transaction txid. An imported input label wins; otherwise it uses the
+// previous output's address label, then the previous transaction's label.
+func (m *WalletManager) GetSpentCoinLabel(txid string, vin uint32, prevTxID, prevAddr string) string {
+	m.dataMu.RLock()
+	defer m.dataMu.RUnlock()
+	return m.spentCoinLabelLocked(txid, vin, prevTxID, prevAddr)
+}
+
 // SetAddressLabel labels one of the wallet's own addresses (BIP-329
 // "addr"). Labels live in the account's Labels map inside the encrypted
 // wallet file. An empty label removes it.
