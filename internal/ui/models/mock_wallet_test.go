@@ -678,7 +678,9 @@ func (m *MockWalletManager) IsUTXOFrozen(txid string, vout uint32) bool {
 
 func (m *MockWalletManager) SetUTXOFrozen(txid string, vout uint32, frozen bool) error {
 	if m.SetUTXOFrozenFn != nil {
-		return m.SetUTXOFrozenFn(txid, vout, frozen)
+		if err := m.SetUTXOFrozenFn(txid, vout, frozen); err != nil {
+			return err
+		}
 	}
 	if m.Frozen == nil {
 		m.Frozen = map[string]bool{}

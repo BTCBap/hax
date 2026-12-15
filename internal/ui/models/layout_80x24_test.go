@@ -121,7 +121,19 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return a
 		},
 		"utxos": func(w *MockWalletManager) screenModel { return NewUTXOsModel(w, nil) },
-		"fees":  func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
+		"utxos_filter": func(w *MockWalletManager) screenModel {
+			m := NewUTXOsModel(w, nil)
+			m.filterMode = true
+			m.filterInput.Focus()
+			return m
+		},
+		"utxos_filtered": func(w *MockWalletManager) screenModel {
+			m := NewUTXOsModel(w, nil)
+			m.filterText = "abc"
+			m.sortAndUpdateTable()
+			return m
+		},
+		"fees": func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
 		"utxos_stealth": func(*MockWalletManager) screenModel {
 			m := stealthUTXOs()
 			m.stealth = true
