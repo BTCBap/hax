@@ -908,6 +908,7 @@ func (m SendModel) viewComplete() string {
 		addrSection,
 		"",
 		renderRow("Fee:", fmt.Sprintf("%d sats", m.estimatedFee)),
+		styles.WarningText.Render("○ Pending · waiting for the first confirmation"),
 		"",
 		renderRow("Transaction ID:", ""),
 		styles.HighlightText.Render(m.txID),

@@ -153,3 +153,31 @@ func TestTransactionSentScreenExplorerOff(t *testing.T) {
 		t.Fatalf("after open key screen has %d newlines, want %d", got, want)
 	}
 }
+
+func TestTransactionSentPendingChip(t *testing.T) {
+	const chip = "○ Pending · waiting for the first confirmation"
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{
+		{"80x24", 80, 24},
+		{"120x40", 120, 40},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			m := newSentTestModel(t, wallet.NetworkTestnet, size.w)
+			m.height = size.h
+			view := m.View()
+			plain := ansi.Strip(view)
+			if !strings.Contains(plain, chip) {
+				t.Fatalf("pending chip missing:\n%s", plain)
+			}
+			if got := strings.Count(plain, chip); got != 1 {
+				t.Fatalf("pending chip appears %d times, want 1:\n%s", got, plain)
+			}
+			assertFits(t, view, size.w)
+			if lines := strings.Count(plain, "\n") + 1; lines > size.h {
+				t.Fatalf("view is %d lines tall, want at most %d", lines, size.h)
+			}
+		})
+	}
+}
