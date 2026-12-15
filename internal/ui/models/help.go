@@ -9,7 +9,6 @@ import (
 
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/harmonica"
 )
 
@@ -137,10 +136,7 @@ func (m HelpModel) View() string {
 		scrollInfo = styles.ScrollIndicatorStyle.Render(fmt.Sprintf("  %d%%", scrollPct))
 	}
 
-	viewportStyle := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.DarkGray).
-		Padding(1, 2)
+	viewportStyle := styles.HelpViewportBoxStyle
 	boxWidth := m.width - 2
 	if boxWidth < 24 {
 		boxWidth = 24
@@ -337,7 +333,7 @@ func (m HelpModel) renderSendFlow() string {
 	lines = append(lines, title)
 	lines = append(lines, "")
 
-	stepStyle := lipgloss.NewStyle().Foreground(styles.BitcoinOrange).Bold(true)
+	stepStyle := styles.HighlightText
 
 	steps := []struct{ step, desc string }{
 		{"Step 1", "Enter recipient address (ctrl+v to paste, i to import PSBT)"},
@@ -373,16 +369,14 @@ func (m HelpModel) renderSendFlow() string {
 }
 
 func (m HelpModel) renderSecurityWarnings() string {
-	titleStyle := lipgloss.NewStyle().
-		Foreground(styles.PastelPink).
-		Bold(true)
+	titleStyle := styles.DangerTextStyle
 
 	var lines []string
 	lines = append(lines, titleStyle.Render("SECURITY"))
 	lines = append(lines, "")
 
-	doStyle := lipgloss.NewStyle().Foreground(styles.PastelGreen).Bold(true)
-	dontStyle := lipgloss.NewStyle().Foreground(styles.PastelPink).Bold(true)
+	doStyle := styles.SuccessText
+	dontStyle := styles.DangerTextStyle
 
 	dos := []string{
 		m.primarySecurityDo(),
@@ -406,11 +400,7 @@ func (m HelpModel) renderSecurityWarnings() string {
 		lines = append(lines, "  "+dontStyle.Render("DON'T")+" "+styles.NormalText.Render(d))
 	}
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PastelPink).
-		Padding(1, 2).
-		Render(strings.Join(lines, "\n"))
+	return styles.SecurityWarningBoxStyle.Render(strings.Join(lines, "\n"))
 }
 
 func (m HelpModel) renderBackupRecovery() string {
@@ -424,7 +414,7 @@ func (m HelpModel) renderBackupRecovery() string {
 	}
 	lines = append(lines, "")
 
-	keyStyle := lipgloss.NewStyle().Foreground(styles.PastelOrange).Width(24)
+	keyStyle := styles.KeyColumnStyle
 
 	recovery := m.recoveryScenarios()
 
@@ -444,7 +434,7 @@ func (m HelpModel) renderTroubleshooting() string {
 	lines = append(lines, title)
 	lines = append(lines, "")
 
-	keyStyle := lipgloss.NewStyle().Foreground(styles.PastelOrange).Width(24)
+	keyStyle := styles.KeyColumnStyle
 
 	issues := []struct{ problem, solution string }{
 		{"Balance/history stale", "Use the screen refresh action where available (for example r in Addresses or UTXOs)"},

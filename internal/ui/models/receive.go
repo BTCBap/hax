@@ -413,7 +413,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 	// Derivation path with index and status badge
 	pathLine := ""
 	if m.derivationPath != "" {
-		indexLabel := lipgloss.NewStyle().Width(12).
+		indexLabel := styles.FixedWidth(12).
 			Render(styles.DerivationIndexStyle.Render(fmt.Sprintf("Address #%d", m.currentIndex)))
 		pathLine = indexLabel + " " +
 			styles.DerivationPathStyle.Render(m.derivationPath)
@@ -433,7 +433,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 		statusBadge = styles.AddressUsedBadge.Render(" • USED")
 	}
 	// Reserve the badge column so it cannot re-center the path line.
-	statusBadge = lipgloss.NewStyle().Width(8).Render(statusBadge)
+	statusBadge = styles.FixedWidth(8).Render(statusBadge)
 
 	// Format address with the shared pastel layout.
 	coloredAddr := ui.FormatAddress(m.selectedAddress, 0)
@@ -458,11 +458,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 		balanceLine,
 	)
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PastelOrange).
-		Padding(1, 2).
-		Render(content)
+	return styles.ReceiveAddressBoxStyle.Render(content)
 }
 
 func (m ReceiveModel) renderAnimatedHelp() string {

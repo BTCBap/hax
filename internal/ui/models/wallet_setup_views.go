@@ -26,12 +26,7 @@ func (m WalletSetupModel) renderProgressBar() string {
 
 	stepIndicator := styles.ProgressStepStyle.Render(fmt.Sprintf("Step %d/%d", stepNum, totalSteps))
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.NeonOrange).
-		Padding(1, 2).
-		MarginBottom(2).
-		Render(stepIndicator + "\n" + progressLine)
+	return styles.ProgressBarBoxStyle.Render(stepIndicator + "\n" + progressLine)
 }
 
 func (m WalletSetupModel) View() string {
@@ -190,7 +185,7 @@ func (m WalletSetupModel) viewEnterName() string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.nameInput.View()) + "\n" +
+	content += styles.FixedWidth(43).Render(instruction+"\n"+m.nameInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -210,8 +205,8 @@ func (m WalletSetupModel) viewEnterPassword() string {
 		content = title + "\n"
 	}
 	content += warning + "\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
-		lipgloss.NewStyle().Width(14).Render(renderPasswordStrength(m.passwordInput.Value())) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
+		styles.FixedWidth(14).Render(renderPasswordStrength(m.passwordInput.Value())) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -229,7 +224,7 @@ func (m WalletSetupModel) viewConfirmPassword() string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.confirmPasswordInput.View()) + "\n" +
+	content += styles.FixedWidth(43).Render(instruction+"\n"+m.confirmPasswordInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -257,7 +252,7 @@ func (m WalletSetupModel) viewEnterPassphrase(restore bool) string {
 		content = title + "\n"
 	}
 	content += info + "\n\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.passphraseInput.View()) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.passphraseInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -275,7 +270,7 @@ func (m WalletSetupModel) viewConfirmPassphrase(restore bool) string {
 	if title != "" {
 		content = title + "\n"
 	}
-	content += lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.confirmPassphraseInput.View()) + "\n" +
+	content += styles.FixedWidth(43).Render(instruction+"\n"+m.confirmPassphraseInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -297,7 +292,7 @@ func (m WalletSetupModel) viewChooseScriptType() string {
 	customPathSection := ""
 	if m.showCustomPath {
 		customPathSection = "\n" + styles.BoldText.Render("Custom derivation path:") + "\n" +
-			lipgloss.NewStyle().Width(33).Render(m.customPathInput.View()) + "\n"
+			styles.FixedWidth(33).Render(m.customPathInput.View()) + "\n"
 		errorLine := ""
 		if m.err != nil {
 			errorLine = lipgloss.NewStyle().MaxWidth(lipgloss.Width(menu)).

@@ -1387,9 +1387,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		if displayPage > totalPages {
 			displayPage = totalPages
 		}
-		pageInfo = lipgloss.NewStyle().
-			Foreground(styles.PastelPurple).
-			Bold(true).
+		pageInfo = styles.PageIndicatorStyle.
 			Render(fmt.Sprintf("Page %d/%d", displayPage, totalPages))
 	}
 
@@ -1453,10 +1451,7 @@ func (m TransactionHistoryModel) View() string {
 
 	searchBox := ""
 	if m.searchMode {
-		searchBox = "\n" + lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(styles.PastelPink).
-			Padding(0, 1).
+		searchBox = "\n" + styles.SearchBoxStyle.
 			Render("🔍 Search: "+m.searchInput.View()) + "\n"
 	}
 

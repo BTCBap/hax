@@ -84,7 +84,7 @@ func (m WalletSetupModel) viewMultisigChooseType() string {
 	menuContent += "\n"
 	if m.showMultisigCustomPath {
 		pathBox := styles.BoldText.Render("Derivation Path") + "\n" +
-			lipgloss.NewStyle().Width(33).Render(m.customPathInput.View())
+			styles.FixedWidth(33).Render(m.customPathInput.View())
 		errorLine := ""
 		if m.err != nil {
 			errorLine = lipgloss.NewStyle().MaxWidth(lipgloss.Width(menuContent)).
@@ -335,7 +335,7 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 			"Paste the BIP48 xpub from the cosigner's wallet.\n" +
 				"Just the tpub is fine, or with key origin: [fingerprint/48h/...]tpub...")
 		inputSection = inputLabel + " (xpub)\n" + info + "\n" +
-			lipgloss.NewStyle().Width(63).Render(m.multisigCurrentXpub.View())
+			styles.FixedWidth(63).Render(m.multisigCurrentXpub.View())
 	case 1:
 		// Seed mode
 		derivInfo := "The BIP48 xpub will be derived automatically."
@@ -345,7 +345,7 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 		info := styles.DimText.Render(
 			"Enter the cosigner's seed phrase (12 or 24 words).\n" + derivInfo)
 		inputSection = inputLabel + " (seed phrase)\n" + info + "\n" +
-			lipgloss.NewStyle().Width(63).Render(m.multisigCosignerSeed.View())
+			styles.FixedWidth(63).Render(m.multisigCosignerSeed.View())
 	case 2:
 		// Hardware wallet mode
 		derivInfo := "The BIP48 xpub will be retrieved from the device."

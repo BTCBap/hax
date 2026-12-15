@@ -38,7 +38,7 @@ func (m WalletSetupModel) viewRestoreEnterName() string {
 	help := styles.RenderHelp(styles.HK("enter", "continue"), styles.HK("esc", "back"))
 
 	content := title + "\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.nameInput.View()) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.nameInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -52,7 +52,7 @@ func (m WalletSetupModel) viewRestoreEnterMnemonic() string {
 
 	content := title + "\n" +
 		info + "\n" +
-		lipgloss.NewStyle().Width(63).Render(instruction+"\n"+m.mnemonicInput.View()) + "\n" +
+		styles.FixedWidth(63).Render(instruction+"\n"+m.mnemonicInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -76,7 +76,7 @@ func (m WalletSetupModel) viewRestoreChooseScriptType() string {
 	customPathSection := ""
 	if m.showCustomPath {
 		customPathSection = "\n" + styles.BoldText.Render("Custom derivation path:") + "\n" +
-			lipgloss.NewStyle().Width(33).Render(m.customPathInput.View()) + "\n"
+			styles.FixedWidth(33).Render(m.customPathInput.View()) + "\n"
 		errorLine := ""
 		if m.err != nil {
 			errorLine = lipgloss.NewStyle().MaxWidth(lipgloss.Width(menu)).
@@ -117,8 +117,8 @@ func (m WalletSetupModel) viewRestoreEnterPassword() string {
 
 	content := title + "\n" +
 		warning + "\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
-		lipgloss.NewStyle().Width(14).Render(renderPasswordStrength(m.passwordInput.Value())) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
+		styles.FixedWidth(14).Render(renderPasswordStrength(m.passwordInput.Value())) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -130,7 +130,7 @@ func (m WalletSetupModel) viewRestoreConfirmPassword() string {
 	help := styles.RenderHelp(styles.HK("enter", "restore"), styles.HK("esc", "back"))
 
 	content := title + "\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.confirmPasswordInput.View()) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.confirmPasswordInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -196,7 +196,7 @@ func (m WalletSetupModel) viewRestoreFilePassword() string {
 
 	content := title + "\n" +
 		subtitle + "\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
+		styles.FixedWidth(43).Render(instruction+"\n"+m.passwordInput.View()) + "\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -217,7 +217,7 @@ func (m WalletSetupModel) viewMultisigImportDescriptor() string {
 
 	content := title + "\n\n" +
 		info + "\n\n" +
-		"Descriptor: " + lipgloss.NewStyle().Width(63).Render(m.descriptorInput.View()) + "\n\n" +
+		"Descriptor: " + styles.FixedWidth(63).Render(m.descriptorInput.View()) + "\n\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)
@@ -320,7 +320,7 @@ func (m WalletSetupModel) viewMultisigImportReview() string {
 		summary + "\n\n" +
 		details + "\n" +
 		warningsSection +
-		lipgloss.NewStyle().Width(43).Render(instructions+"\n"+m.nameInput.View()) + "\n\n" +
+		styles.FixedWidth(43).Render(instructions+"\n"+m.nameInput.View()) + "\n\n" +
 		help
 
 	return styles.CenterHorizontal(content, m.width)

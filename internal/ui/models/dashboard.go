@@ -787,12 +787,7 @@ func renderNetworkBadge(network string) string {
 	if network == wallet.NetworkMainnet {
 		return ""
 	}
-	return lipgloss.NewStyle().
-		Bold(true).
-		Foreground(styles.PrimaryBg).
-		Background(styles.Amber).
-		Padding(0, 1).
-		Render("TESTNET4")
+	return styles.NetworkBadgeStyle.Render("TESTNET4")
 }
 
 // walletNetwork returns the active wallet's network, defaulting to testnet4

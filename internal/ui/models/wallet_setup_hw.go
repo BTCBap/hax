@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"github.com/BTCBap/hax/internal/ui/styles"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -85,8 +84,7 @@ func (m WalletSetupModel) viewHWISetup() string {
 			styles.DimText.Render(note) + "\n\n")
 	}
 
-	content.WriteString(lipgloss.NewStyle().
-		Foreground(styles.TextSecondary).
+	content.WriteString(styles.SecondaryTextStyle.
 		Render("More info: https://github.com/bitcoin-core/HWI") + "\n\n")
 
 	// Verification status, on a row that is reserved when there is no status.
