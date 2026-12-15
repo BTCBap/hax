@@ -64,6 +64,10 @@ type MainDashboardModel struct {
 	recentTxs     []api.Transaction
 	recentTxTotal int
 
+	// ourAddresses is rebuilt when accounts may have changed instead of on
+	// every render; the set can hold thousands of derived addresses.
+	ourAddresses map[string]bool
+
 	displayUnit wallet.DisplayUnit
 }
 
@@ -90,6 +94,7 @@ func NewMainDashboardModel(walletManager WalletService, configManager *config.Co
 	}
 	if walletManager != nil {
 		m.setRecentTransactions(walletManager.GetState().Transactions)
+		m.ourAddresses = dashboardAddressSet(walletManager.GetAccounts())
 	}
 	return m
 }
@@ -109,6 +114,15 @@ func (m MainDashboardModel) resetForBackendSwitch() MainDashboardModel {
 	m.recentTxs = nil
 	m.recentTxTotal = 0
 	return m
+// dashboardAddressSet collects every wallet-owned address from accounts.
+func dashboardAddressSet(accounts []wallet.AccountData) map[string]bool {
+	set := make(map[string]bool)
+	for _, acc := range accounts {
+		for _, addr := range acc.Addresses {
+			set[addr.Address] = true
+		}
+	}
+	return set
 }
 
 // setRecentTransactions recomputes the cached recent list. The dashboard never
@@ -214,6 +228,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
 		m.setRecentTransactions(state.Transactions)
+		m.ourAddresses = dashboardAddressSet(m.walletManager.GetAccounts())
 		animCmds := []tea.Cmd{m.breatheTick()}
 		needsSpinner := m.loading || state.Status == wallet.SyncStatusConnecting || state.Status == wallet.SyncStatusSyncing || state.Status == wallet.SyncStatusReconnecting
 		if needsSpinner {
@@ -254,7 +269,8 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.blockHeight = msg.State.BlockHeight
 		}
 		m.setRecentTransactions(msg.State.Transactions)
-		currentState := m.walletManager.GetState()
+		m.ourAddresses = dashboardAddressSet(m.walletManager.GetAccounts())
+		currentState := m.walletManager.GetStateHeader()
 		if currentState.Status == wallet.SyncStatusSynced {
 			m.loading = false
 		}
@@ -266,7 +282,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
-		state := m.walletManager.GetState()
+		state := m.walletManager.GetStateHeader()
 		needsSpinner := m.loading || state.Status == wallet.SyncStatusConnecting || state.Status == wallet.SyncStatusSyncing || state.Status == wallet.SyncStatusReconnecting
 		if needsSpinner && cmd != nil {
 			cmds = append(cmds, cmd)
@@ -276,7 +292,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		if !m.isActive {
 			return m, nil
 		}
-		state := m.walletManager.GetState()
+		state := m.walletManager.GetStateHeader()
 		if state.Status == wallet.SyncStatusSynced || state.Status == wallet.SyncStatusConnected {
 			m.pulseFrame++
 		}
@@ -305,7 +321,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			return m, tea.Quit
 
 		case "T":
-			if pe := pinMismatch(m.walletManager.GetState()); pe != nil {
+			if pe := pinMismatch(m.walletManager.GetStateHeader()); pe != nil {
 				m.retrustPrompt = pe
 				m.retrustErr = nil
 				return m, nil
@@ -397,7 +413,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 func (m MainDashboardModel) View() string {
 	grid := m.viewGrid()
-	state := m.walletManager.GetState()
+	state := m.walletManager.GetStateHeader()
 	if panel := m.renderRetrustPanel(state); panel != "" {
 		return lipgloss.JoinVertical(lipgloss.Left, grid, panel)
 	}
@@ -411,7 +427,7 @@ func (m MainDashboardModel) CapturesTextInput() bool {
 
 func (m MainDashboardModel) viewGrid() string {
 	// Get unified state for status display
-	state := m.walletManager.GetState()
+	state := m.walletManager.GetStateHeader()
 	displayUnit := m.getDisplayUnit()
 
 	// Determine layout mode based on terminal width
@@ -608,15 +624,6 @@ func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, bl
 		return styles.DimText.Render("No transactions yet")
 	}
 
-	// Get our addresses for transaction analysis
-	ourAddresses := make(map[string]bool)
-	accounts := m.walletManager.GetAccounts()
-	for _, acc := range accounts {
-		for _, addr := range acc.Addresses {
-			ourAddresses[addr.Address] = true
-		}
-	}
-
 	var lines []string
 	maxTxs := 4
 	if m.height > 0 && m.height < 30 {
@@ -633,7 +640,7 @@ func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, bl
 		tx := m.recentTxs[i]
 
 		// Analyze transaction
-		analysis := m.analyzeTransactionSimple(tx, ourAddresses)
+		analysis := m.analyzeTransactionSimple(tx, m.ourAddresses)
 
 		// Format time - include year if not current year
 		timeStr := "pending"

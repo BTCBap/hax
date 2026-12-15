@@ -416,15 +416,19 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			isNewModel = true
 		case StateSend:
 			state := m.walletManager.GetState()
+			var sendModel SendModel
 			if msg.FeeBumpTxID != "" {
 				if msg.FeeBumpRate > 0 {
-					m.sendModel = NewFeeBumpModelWithRate(m.walletManager, msg.FeeBumpTxID, msg.FeeBumpRate, state.Balance, state.UTXOs)
+					sendModel = NewFeeBumpModelWithRate(m.walletManager, msg.FeeBumpTxID, msg.FeeBumpRate, state.Balance, state.UTXOs)
 				} else {
-					m.sendModel = NewFeeBumpModel(m.walletManager, msg.FeeBumpTxID, state.Balance, state.UTXOs)
+					sendModel = NewFeeBumpModel(m.walletManager, msg.FeeBumpTxID, state.Balance, state.UTXOs)
 				}
 			} else {
-				m.sendModel = NewSendModel(m.walletManager, state.Balance, state.UTXOs)
+				sendModel = NewSendModel(m.walletManager, state.Balance, state.UTXOs)
 			}
+			sendModel.configManager = m.configManager
+			sendModel.resolveFeeSource()
+			m.sendModel = sendModel
 			m.sendModel = applyExplorerURL(m.sendModel, m.explorerURLSetting())
 			isNewModel = true
 		case StateTransactionHistory:

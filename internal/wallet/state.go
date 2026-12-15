@@ -161,6 +161,32 @@ type WalletStateSnapshot struct {
 	NextReconnectAt  time.Time
 }
 
+// snapshotHeaderLocked copies the scalar state fields. Caller holds s.mu.
+func (s *WalletState) snapshotHeaderLocked() WalletStateSnapshot {
+	return WalletStateSnapshot{
+		Status:           s.Status,
+		StatusMsg:        s.StatusMsg,
+		BlockHeight:      s.BlockHeight,
+		Balance:          s.Balance,
+		FeeEstimates:     s.FeeEstimates,
+		NextReceiveIndex: s.NextReceiveIndex,
+		NextChangeIndex:  s.NextChangeIndex,
+		Version:          s.Version,
+		LastSyncAt:       s.LastSyncAt,
+		LastError:        s.LastError,
+		ReconnectAttempt: s.ReconnectAttempt,
+		NextReconnectAt:  s.NextReconnectAt,
+	}
+}
+
+// HeaderSnapshot returns the scalar state fields without copying transactions
+// or UTXOs, for render paths that only need sync metadata and fees.
+func (s *WalletState) HeaderSnapshot() WalletStateSnapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.snapshotHeaderLocked()
+}
+
 // Snapshot returns an immutable copy of current state
 // Safe to pass to UI without holding locks
 func (s *WalletState) Snapshot() WalletStateSnapshot {
@@ -174,22 +200,10 @@ func (s *WalletState) Snapshot() WalletStateSnapshot {
 	utxos := make([]api.UTXO, len(s.UTXOs))
 	copy(utxos, s.UTXOs)
 
-	return WalletStateSnapshot{
-		Status:           s.Status,
-		StatusMsg:        s.StatusMsg,
-		BlockHeight:      s.BlockHeight,
-		Balance:          s.Balance,
-		Transactions:     txs,
-		UTXOs:            utxos,
-		FeeEstimates:     s.FeeEstimates,
-		NextReceiveIndex: s.NextReceiveIndex,
-		NextChangeIndex:  s.NextChangeIndex,
-		Version:          s.Version,
-		LastSyncAt:       s.LastSyncAt,
-		LastError:        s.LastError,
-		ReconnectAttempt: s.ReconnectAttempt,
-		NextReconnectAt:  s.NextReconnectAt,
-	}
+	snap := s.snapshotHeaderLocked()
+	snap.Transactions = txs
+	snap.UTXOs = utxos
+	return snap
 }
 
 // SetStatus updates the sync status and message
