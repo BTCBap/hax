@@ -109,7 +109,8 @@ type MockWalletManager struct {
 
 	// Labels
 	// Frozen holds "txid:vout" of frozen coins.
-	Frozen map[string]bool
+	Frozen          map[string]bool
+	SetUTXOFrozenFn func(string, uint32, bool) error
 
 	GetTransactionLabelFn func(string) string
 	SetTransactionLabelFn func(string, string) error
@@ -676,6 +677,11 @@ func (m *MockWalletManager) IsUTXOFrozen(txid string, vout uint32) bool {
 }
 
 func (m *MockWalletManager) SetUTXOFrozen(txid string, vout uint32, frozen bool) error {
+	if m.SetUTXOFrozenFn != nil {
+		if err := m.SetUTXOFrozenFn(txid, vout, frozen); err != nil {
+			return err
+		}
+	}
 	if m.Frozen == nil {
 		m.Frozen = map[string]bool{}
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
@@ -396,6 +397,52 @@ func TestUTXOsLayoutStableAcrossCursor(t *testing.T) {
 			t.Fatalf("row %d: helper moved from x=%d to x=%d", i, wantHelper.col, got.col)
 		}
 	}
+}
+
+func TestUTXOsFilterLayoutStable(t *testing.T) {
+	m := utxoLayoutModel(t, 80, 24)
+	base := m.View()
+	wantLines := requireLineCount(t, base)
+	wantSummary := requireTextPosition(t, base, "coins")
+	wantMempool := requireTextPosition(t, base, "mempool ")
+	wantFrozen := requireTextPosition(t, base, "frozen ")
+	assertFits(t, base, 80)
+
+	model, _ := m.Update(keyRune('/'))
+	m = model.(UTXOsModel)
+	inFilter := m.View()
+	if got := requireLineCount(t, inFilter); got != wantLines {
+		t.Fatalf("filter mode changed line count from %d to %d", wantLines, got)
+	}
+	if !strings.Contains(stripANSI(inFilter), "/ ") {
+		t.Fatalf("filter mode missing input line:\n%s", stripANSI(inFilter))
+	}
+	for _, anchor := range []struct {
+		text string
+		want viewPosition
+	}{{"coins", wantSummary}, {"mempool ", wantMempool}, {"frozen ", wantFrozen}} {
+		if got := requireTextPosition(t, inFilter, anchor.text); got != anchor.want {
+			t.Fatalf("filter mode moved %q from %+v to %+v", anchor.text, anchor.want, got)
+		}
+	}
+	assertFits(t, inFilter, 80)
+
+	m = typeUTXOFilterText(m, "coin-alpha")
+	model, _ = m.Update(keyCode(tea.KeyEnter))
+	m = model.(UTXOsModel)
+	filtered := m.View()
+	if got := requireLineCount(t, filtered); got != wantLines {
+		t.Fatalf("active filter changed line count from %d to %d", wantLines, got)
+	}
+	for _, anchor := range []struct {
+		text string
+		want viewPosition
+	}{{"coins", wantSummary}, {"mempool ", wantMempool}, {"frozen ", wantFrozen}} {
+		if got := requireTextPosition(t, filtered, anchor.text); got != anchor.want {
+			t.Fatalf("active filter moved %q from %+v to %+v", anchor.text, anchor.want, got)
+		}
+	}
+	assertFits(t, filtered, 80)
 }
 
 func TestUTXOsSortKeysChangeHeader(t *testing.T) {
