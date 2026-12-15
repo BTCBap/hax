@@ -774,6 +774,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.showURInput = false
 			m.trigger(time.Now())
 			m.lastAction = "imported"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "esc":
 			m.showURInput = false
@@ -898,6 +899,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.psbtSigsAdded = wallet.CountPSBTSigners(m.psbtResult.Packet)
 			m.trigger(time.Now())
 			m.lastAction = "signed"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "b", "B":
 			// Broadcast (only if fully signed)
