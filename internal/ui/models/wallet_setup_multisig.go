@@ -390,42 +390,19 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 }
 
 func (m WalletSetupModel) viewHWIDeviceSelection() string {
-	title := styles.TitleStyle.Render("🔌 Select Hardware Wallet")
-	subtitle := styles.SubtitleStyle.Render("Choose device to get xpub from")
-
-	var content strings.Builder
-
-	if m.hwiLoading {
-		content.WriteString(m.spinner.View() + " Detecting hardware wallets...\n")
-	} else if m.hwiError != nil {
-		content.WriteString(styles.RenderErrorBox("⚠ "+m.hwiError.Error(), panelContentWidth(m.width)) + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(hwiErrorHints(m.hwiError)))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else if len(m.hwiDevices) == 0 {
-		content.WriteString(styles.DimText.Render("No hardware wallets detected.") + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(wallet.DeviceConnectionHints()))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else {
-		content.WriteString(styles.NormalText.Render("Connected devices:") + "\n\n")
-		content.WriteString(renderDeviceMenuFit(hardwareDeviceChoices(m.hwiDevices),
-			m.selectedHWDevice, panelContentWidth(m.width)))
-	}
-
-	instructions := styles.DimText.Render(
-		"\nThe device will display the xpub derivation.\n" +
-			"Confirm on your hardware wallet if prompted.")
-
-	help := styles.RenderHelp(
-		styles.HK("↑/↓", "select"),
-		styles.HK("enter", "get xpub"),
-		styles.HK("r", "retry"),
-		styles.HK("esc", "back"),
+	return renderHWIDevicePanel(
+		"🔌 Select Hardware Wallet",
+		"Choose device to get xpub from",
+		"\nThe device will display the xpub derivation.\n"+
+			"Confirm on your hardware wallet if prompted.",
+		"get xpub",
+		m.hwiLoading,
+		m.spinner,
+		m.hwiError,
+		m.hwiDevices,
+		m.selectedHWDevice,
+		m.width, m.height,
 	)
-
-	return centeredPanel(title+"\n"+subtitle+"\n\n"+
-		content.String()+
-		instructions+"\n\n"+
-		help, m.width, m.height)
 }
 
 func (m WalletSetupModel) handleMultisigEnterCosigners(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
