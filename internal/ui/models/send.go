@@ -14,7 +14,9 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"github.com/BTCBap/hax/internal/api"
+	"github.com/BTCBap/hax/internal/config"
 	"github.com/BTCBap/hax/internal/ui/styles"
+	"github.com/BTCBap/hax/internal/ur"
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
@@ -92,6 +94,7 @@ type SendModel struct {
 	scrollViewport viewport.Model
 
 	walletManager WalletService
+	configManager *config.ConfigManager
 	step          SendStep
 	cursor        int
 
@@ -118,6 +121,8 @@ type SendModel struct {
 	// Fee selection
 	feeLevel       FeeLevel
 	feeEstimates   *api.FeeEstimates
+	feeServerName  string    // resolved server label shown on the fee step
+	feeUpdatedAt   time.Time // when the displayed estimates were received
 	estimatedFee   api.Satoshi
 	estimatedSize  int
 	customFeeInput textinput.Model
@@ -191,8 +196,10 @@ type SendModel struct {
 	qrCache          *qrCodeCache
 
 	// UR paste import state
-	showURInput bool            // Whether showing UR paste input
-	urInput     textinput.Model // Text input for pasting UR string
+	showURInput  bool            // Whether showing UR paste input
+	urInput      textinput.Model // Text input for pasting UR string
+	urDecoder    *ur.Decoder     // Accumulates multi-part UR parts across pastes
+	urInputBytes int             // Total UR characters accepted since opening
 
 	// UI state
 	loading bool
@@ -594,14 +601,18 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.height = msg.Height
 
 	case FeeEstimatesMsg:
+		m.resolveFeeSource()
 		if msg.Err != nil {
 			m.feeEstimates = nil
+			m.feeUpdatedAt = time.Time{}
 			m.err = fmt.Errorf("fee estimates unavailable: %w", msg.Err)
 		} else if msg.Estimates == nil {
 			m.feeEstimates = nil
+			m.feeUpdatedAt = time.Time{}
 			m.err = fmt.Errorf("fee estimates unavailable")
 		} else {
 			m.feeEstimates = msg.Estimates
+			m.feeUpdatedAt = time.Now()
 			m.err = nil
 			m.updateFeeEstimate()
 		}
@@ -639,6 +650,8 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 		if msg.State.FeeEstimates != nil {
 			m.feeEstimates = msg.State.FeeEstimates
+			m.feeUpdatedAt = time.Now()
+			m.resolveFeeSource()
 			m.updateFeeEstimate()
 		}
 
@@ -655,6 +668,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.err = msg.Err
 			m.step = SendStepFee // Go back to fee selection
 			m.cursor = cursorFromFeeLevel(m.feeLevel)
+			m.resolveFeeSource()
 		} else {
 			if m.sendAll {
 				if msg.Result != nil && msg.Result.HasChange && msg.Result.Change > 0 && !m.sendAllRetried && len(m.recipients) == 1 {
@@ -677,6 +691,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					m.err = err
 					m.step = SendStepFee
 					m.cursor = cursorFromFeeLevel(m.feeLevel)
+					m.resolveFeeSource()
 					break
 				}
 			}
@@ -867,6 +882,20 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.fileInputFromBrowser = false
 			cmds = append(cmds, pasteCmd)
 		case m.showURInput:
+			if parts := splitPSBTURParts(msg.Content); len(parts) > 1 {
+				pasteCmd, err := m.receiveURParts(parts)
+				if err != nil {
+					m.failURInput(err)
+					return m, nil
+				}
+				if m.showURInput {
+					m.urInput.SetValue("")
+				}
+				if pasteCmd != nil {
+					cmds = append(cmds, pasteCmd)
+				}
+				break
+			}
 			m.urInput, cmd = m.urInput.Update(tea.PasteMsg{Content: stripPSBTWhitespace(msg.Content)})
 		case m.showFileInput:
 			m.psbtFileInput, cmd = m.psbtFileInput.Update(msg)
@@ -1021,6 +1050,13 @@ func (m SendModel) animateTick() tea.Cmd {
 	return tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 		return TickMsg(t)
 	})
+}
+
+// resolveFeeSource records the connected server label for the fee step.
+// It reads configuration when the step is entered or estimates arrive,
+// never while rendering.
+func (m *SendModel) resolveFeeSource() {
+	m.feeServerName = feesServerName(m.configManager)
 }
 
 func (m *SendModel) updateFeeEstimate() {

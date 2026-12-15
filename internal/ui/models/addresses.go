@@ -84,6 +84,10 @@ type AddressesModel struct {
 	// Hardware wallet address verification
 	verify AddressVerifyView
 
+	// BIP322 message signing tray and capability notice
+	sign       addressSignView
+	signNotice string
+
 	// stealth hides address balances.
 	stealth bool
 
@@ -158,6 +162,8 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 	case ScreenActiveMsg:
 		m.isActive = true
 		m.displayUnit = loadDisplayUnit(m.configManager)
+		m.signNotice = ""
+		m.sign.close()
 		m.loadAddresses()
 		m.updateTable()
 		m.table.Focus()
@@ -187,6 +193,7 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.sign.setWidth(msg.Width)
 		m.resizeColumnsForWidth()
 		// Keep table height stable across scroll/selection states.
 		tableHeight := m.height - 9 // leaves a line for the label
@@ -223,6 +230,10 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			var cmd tea.Cmd
 			m.labelInput, cmd = m.labelInput.Update(msg)
 			cmds = append(cmds, cmd)
+		} else if m.sign.Active() && m.sign.state == addressSignInput {
+			var cmd tea.Cmd
+			m.sign.input, cmd = m.sign.input.Update(msg)
+			cmds = append(cmds, cmd)
 		}
 
 	case tea.KeyPressMsg:
@@ -230,6 +241,12 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		cmds = append(cmds, SuppressWheelFor(150*time.Millisecond))
 		if m.editing {
 			return m.handleLabelKey(msg)
+		}
+		if m.signNotice != "" && msg.String() != "s" {
+			m.signNotice = ""
+		}
+		if m.sign.Active() {
+			return m.handleSignKey(msg)
 		}
 		if m.verify.Active() {
 			switch msg.String() {
@@ -275,6 +292,16 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						return TickMsg(t)
 					}))
 				}
+			}
+
+		case "s":
+			if !m.canSignMessages() {
+				m.signNotice = "Message signing needs a seed wallet"
+				return m, nil
+			}
+			if a, ok := m.selected(); ok && a.Address != "" {
+				m.sign.open(a.Address, m.width)
+				return m, m.sign.input.Focus()
 			}
 
 		case "e":
@@ -328,6 +355,64 @@ func (m *AddressesModel) syncVerifyAddress() {
 	if m.verify.Address != a.Address || m.verify.Path != a.Path {
 		m.verify.Reset(a.Address, a.Path)
 	}
+}
+
+// canSignMessages reports whether the wallet is a seed-backed single-sig
+// software wallet that supports BIP322 message signing.
+func (m AddressesModel) canSignMessages() bool {
+	if m.walletManager == nil {
+		return false
+	}
+	return !m.walletManager.IsHardwareWallet() && !m.walletManager.IsWatchOnly() &&
+		!m.walletManager.IsMultisig()
+}
+
+// handleSignKey routes keys while the signing tray is open.
+func (m AddressesModel) handleSignKey(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
+	switch m.sign.state {
+	case addressSignInput:
+		switch msg.String() {
+		case "esc":
+			m.sign.close()
+			return m, nil
+		case "enter":
+			sig, err := m.walletManager.SignMessage(m.sign.address, m.sign.input.Value())
+			if err != nil {
+				m.sign.setError(err)
+			} else {
+				m.sign.setResult(sig)
+			}
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.sign.input, cmd = m.sign.input.Update(msg)
+		return m, cmd
+	case addressSignResult:
+		switch msg.String() {
+		case "esc":
+			m.sign.close()
+			return m, nil
+		case "c":
+			if m.sign.signature == "" {
+				return m, nil
+			}
+			cmd, err := copyToClipboard(m.sign.signature)
+			if err == nil || cmd != nil {
+				m.copyMsg = "SIGNATURE COPIED!"
+				m.trigger(time.Now())
+				return m, tea.Batch(cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
+					return TickMsg(t)
+				}))
+			}
+		}
+		return m, nil
+	case addressSignError:
+		if msg.String() == "esc" {
+			m.sign.close()
+		}
+		return m, nil
+	}
+	return m, nil
 }
 
 // beginVerify points the panel at a and starts a new device confirmation.
@@ -695,8 +780,13 @@ func (m AddressesModel) View() string {
 	// Table content — wrap in border for visual consistency with history screen.
 	// In verification mode the panel replaces the list detail area.
 	verifyActive := m.verify.Active()
+	signActive := m.sign.Active()
 	var content string
-	if verifyActive {
+	if signActive {
+		sign := m.sign
+		sign.setWidth(m.width)
+		content = sign.View()
+	} else if verifyActive {
 		verify := m.verify
 		verify.Width = m.width
 		content = verify.View()
@@ -732,6 +822,7 @@ func (m AddressesModel) View() string {
 		styles.HK("tab", "recv/change"),
 		styles.HK("c", "copy"),
 		styles.HK("e", "label"),
+		styles.HK("s", "sign message"),
 	}
 	if m.walletManager.IsHardwareWallet() && !m.walletManager.IsMultisig() {
 		helpItems = append(helpItems, styles.HK("v", "verify on device"))
@@ -752,10 +843,13 @@ func (m AddressesModel) View() string {
 			styles.HK("esc", "cancel"),
 		)
 	}
+	if signActive {
+		help = m.sign.footerHelp()
+	}
 
 	// Build layout
 	parts := []string{header + copyStatus, tabs, statsLine, "", content}
-	if !verifyActive {
+	if !verifyActive && !signActive {
 		if l := m.labelLine(); l != "" {
 			parts = append(parts, l)
 		}
@@ -765,9 +859,10 @@ func (m AddressesModel) View() string {
 	return output
 }
 
-// CapturesTextInput reports whether the label editor owns the keyboard.
+// CapturesTextInput reports whether the label editor or signing tray owns
+// the keyboard.
 func (m AddressesModel) CapturesTextInput() bool {
-	return m.editing
+	return m.editing || m.sign.Active()
 }
 
 // selected returns the address under the cursor.
@@ -810,6 +905,9 @@ func (m AddressesModel) handleLabelKey(msg tea.KeyPressMsg) (screenModel, tea.Cm
 func (m AddressesModel) labelLine() string {
 	if m.editing {
 		return styles.DimText.Render("Label: ") + m.labelInput.View()
+	}
+	if m.signNotice != "" {
+		return styles.DimText.Render(m.signNotice)
 	}
 	if m.err != nil && !m.loading {
 		return styles.ErrorText.Render(truncateRunes(m.err.Error(), 76, "…"))

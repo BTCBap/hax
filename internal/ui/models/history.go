@@ -105,6 +105,25 @@ type TransactionHistoryModel struct {
 	// statusMsg is a short transient header status.
 	statusMsg  string
 	statusTime time.Time
+
+	// Derived data cached across renders and keystrokes. invalidateCaches
+	// resets these whenever transactions, accounts or labels change.
+	accountCacheValid bool
+	ourAddresses      map[string]bool
+	addrLabels        map[string]string
+	txMetaValid       bool
+	txMeta            []historyTxMeta
+	sortAppliedValid  bool
+	sortAppliedColumn int
+	sortAppliedAsc    bool
+	sortAppliedLen    int
+}
+
+// historyTxMeta holds the derived per-transaction values used while
+// searching and filtering. Entries align with m.transactions.
+type historyTxMeta struct {
+	analysis TransactionAnalysis
+	texts    []string // lower-cased searchable fields, including touched addresses and their labels
 }
 
 // TransactionsMsg carries fetched transactions
@@ -270,6 +289,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.invalidateCaches()
 		if m.loading {
 			return m, m.spinner.Tick
 		}
@@ -327,6 +347,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			cmds = append(cmds, m.animateTick())
 		} else {
 			m.transactions = msg.Transactions
+			m.invalidateCaches()
 			if msg.BlockHeight > 0 {
 				m.blockHeight = msg.BlockHeight
 			}
@@ -342,6 +363,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 
 	case StateChangedMsg:
+		m.invalidateCaches()
 		blockHeightChanged := msg.State.BlockHeight > 0 && msg.State.BlockHeight != m.blockHeight
 		if msg.State.BlockHeight > 0 {
 			m.blockHeight = msg.State.BlockHeight
@@ -461,6 +483,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				m.editMode = false
 				m.editTxID = ""
 				m.labelInput.SetValue("")
+				m.invalidateCaches()
 				m.updateTableData()
 				return m, nil
 			default:
@@ -780,71 +803,56 @@ func (m *TransactionHistoryModel) updateTableData() {
 	m.table.SetColumns(columns)
 	m.table.SetWidth(naturalTableWidth(columns))
 
-	// Get accounts to determine our addresses
-	accounts := m.walletManager.GetAccounts()
-	ourAddresses, _ := historyAddressSets(accounts)
-	addrLabels := make(map[string]string)
-	if len(accounts) > 0 {
-		for a, l := range accounts[0].Labels {
-			addrLabels[a] = strings.ToLower(l)
+	// Resolve account ownership once per data change; accounts can hold
+	// thousands of addresses and cloning them on every keystroke is costly.
+	if !m.accountCacheValid {
+		accounts := m.walletManager.GetAccounts()
+		m.ourAddresses, _ = historyAddressSets(accounts)
+		m.addrLabels = make(map[string]string)
+		if len(accounts) > 0 {
+			for a, l := range accounts[0].Labels {
+				m.addrLabels[a] = strings.ToLower(l)
+			}
 		}
+		m.accountCacheValid = true
+		m.sortAppliedValid = false
+		m.txMeta = nil
+		m.txMetaValid = false
 	}
 
-	// Sort transactions before converting to rows
-	m.sortTransactions(ourAddresses)
+	// Sort transactions before converting to rows. Re-sorting an unchanged
+	// list is wasted work while the user types in the search box.
+	if !m.sortAppliedValid || m.sortAppliedColumn != m.sortColumn ||
+		m.sortAppliedAsc != m.sortAscending || m.sortAppliedLen != len(m.transactions) {
+		m.sortTransactions(m.ourAddresses)
+		m.sortAppliedColumn = m.sortColumn
+		m.sortAppliedAsc = m.sortAscending
+		m.sortAppliedLen = len(m.transactions)
+		m.sortAppliedValid = true
+		m.txMeta = nil
+		m.txMetaValid = false
+	}
+
+	searchLower := ""
+	if m.searchQuery != "" {
+		searchLower = strings.ToLower(m.searchQuery)
+	}
+	if (searchLower != "" || m.filterType != "all") &&
+		(!m.txMetaValid || len(m.txMeta) != len(m.transactions)) {
+		m.buildTxMeta()
+	}
 
 	// Apply filters (including search) to create filtered transaction list
 	m.filteredTransactions = make([]api.Transaction, 0, len(m.transactions))
-	for _, tx := range m.transactions {
+	for i, tx := range m.transactions {
 		// Apply search filter first
-		if m.searchQuery != "" {
-			searchLower := strings.ToLower(m.searchQuery)
-			txID := strings.ToLower(tx.TxID)
-
-			// Calculate net amount for this transaction
-			analysis := analyzeTransaction(tx, ourAddresses)
-			absAmount := analysis.NetAmount
-			if absAmount < 0 {
-				absAmount = -absAmount
-			}
-			amountStr := fmt.Sprintf("%.8f", absAmount.ToBTC())
-
-			// Get status string
-			statusStr := "pending"
-			if tx.Status.Confirmed {
-				statusStr = "confirmed"
-			}
-
-			// Get timestamp string
-			timestampStr := ""
-			if tx.Status.Confirmed && tx.Status.BlockTime > 0 {
-				t := time.Unix(tx.Status.BlockTime, 0)
-				timestampStr = strings.ToLower(t.Format("2006-01-02 15:04"))
-			} else {
-				timestampStr = "pending"
-			}
-
-			// Get type/direction string
-			typeStr := strings.ToLower(analysis.Type) // "↓ in" or "↑ out"
-
-			// Get label string
-			labelStr := strings.ToLower(m.walletManager.GetTransactionLabel(tx.TxID))
-
-			// Check if search matches any field
-			if !strings.Contains(txID, searchLower) &&
-				!strings.Contains(amountStr, searchLower) &&
-				!strings.Contains(statusStr, searchLower) &&
-				!strings.Contains(timestampStr, searchLower) &&
-				!strings.Contains(typeStr, searchLower) &&
-				!strings.Contains(labelStr, searchLower) &&
-				!txTouchesAddressMatch(tx, searchLower, addrLabels) {
-				continue // Skip transactions that don't match search
-			}
+		if searchLower != "" && !m.txMetaMatches(i, searchLower) {
+			continue
 		}
 
 		// Apply type filter
 		if m.filterType != "all" {
-			analysis := analyzeTransaction(tx, ourAddresses)
+			analysis := m.txMeta[i].analysis
 
 			// Skip if doesn't match type filter
 			if m.filterType == "in" && analysis.Type != "↓ IN" {
@@ -891,7 +899,7 @@ func (m *TransactionHistoryModel) updateTableData() {
 
 	for _, tx := range pageTransactions {
 		// Analyze transaction to get type and net amount
-		analysis := analyzeTransaction(tx, ourAddresses)
+		analysis := analyzeTransaction(tx, m.ourAddresses)
 
 		// Format timestamp
 		timestamp := ""
@@ -951,6 +959,80 @@ func (m *TransactionHistoryModel) updateTableData() {
 	}
 
 	m.table.SetRows(rows)
+}
+
+// invalidateCaches drops derived account, sort and search caches. Call it
+// whenever transactions, account addresses or labels change.
+func (m *TransactionHistoryModel) invalidateCaches() {
+	m.accountCacheValid = false
+	m.ourAddresses = nil
+	m.addrLabels = nil
+	m.txMetaValid = false
+	m.txMeta = nil
+	m.sortAppliedValid = false
+	m.sortAppliedLen = 0
+}
+
+// buildTxMeta precomputes transaction analysis and the lower-cased searchable
+// fields for the current sorted transaction list.
+func (m *TransactionHistoryModel) buildTxMeta() {
+	meta := make([]historyTxMeta, len(m.transactions))
+	for i, tx := range m.transactions {
+		analysis := analyzeTransaction(tx, m.ourAddresses)
+		absAmount := analysis.NetAmount
+		if absAmount < 0 {
+			absAmount = -absAmount
+		}
+		statusStr := "pending"
+		if tx.Status.Confirmed {
+			statusStr = "confirmed"
+		}
+		timestampStr := "pending"
+		if tx.Status.Confirmed && tx.Status.BlockTime > 0 {
+			t := time.Unix(tx.Status.BlockTime, 0)
+			timestampStr = strings.ToLower(t.Format("2006-01-02 15:04"))
+		}
+		texts := make([]string, 0, 6+2*len(tx.Vout)+2*len(tx.Vin))
+		texts = append(texts,
+			strings.ToLower(tx.TxID),
+			fmt.Sprintf("%.8f", absAmount.ToBTC()),
+			statusStr,
+			timestampStr,
+			strings.ToLower(analysis.Type),
+			strings.ToLower(m.walletManager.GetTransactionLabel(tx.TxID)),
+		)
+		appendAddress := func(addr string) {
+			if addr == "" {
+				return
+			}
+			texts = append(texts, strings.ToLower(addr))
+			if l, ok := m.addrLabels[addr]; ok {
+				texts = append(texts, l)
+			}
+		}
+		for _, out := range tx.Vout {
+			appendAddress(out.ScriptpubkeyAddress)
+		}
+		for _, in := range tx.Vin {
+			if in.Prevout != nil {
+				appendAddress(in.Prevout.ScriptpubkeyAddress)
+			}
+		}
+		meta[i] = historyTxMeta{analysis: analysis, texts: texts}
+	}
+	m.txMeta = meta
+	m.txMetaValid = true
+}
+
+// txMetaMatches reports whether any cached search field of transaction i
+// contains query (already lower-cased).
+func (m *TransactionHistoryModel) txMetaMatches(i int, query string) bool {
+	for _, text := range m.txMeta[i].texts {
+		if strings.Contains(text, query) {
+			return true
+		}
+	}
+	return false
 }
 
 // sortTransactions sorts the transactions based on current sort column and direction
@@ -1340,11 +1422,31 @@ func (m *TransactionHistoryModel) openTransactionFlow(tx api.Transaction) {
 		labels = m.walletManager.GetAddressLabel
 	}
 	mine, change := historyAddressSets(accounts)
+	flow := TxFlowFromTransaction(tx,
+		func(addr string) bool { return mine[addr] },
+		func(addr string) bool { return change[addr] },
+		labels)
+	if m.walletManager != nil {
+		for i := range flow.Inputs {
+			if i >= len(tx.Vin) || !flow.Inputs[i].Mine {
+				continue
+			}
+			if uint64(i) > uint64(^uint32(0)) {
+				break
+			}
+			vin := tx.Vin[i]
+			prevAddr := ""
+			if vin.Prevout != nil {
+				prevAddr = vin.Prevout.ScriptpubkeyAddress
+			}
+			label := m.walletManager.GetSpentCoinLabel(tx.TxID, uint32(i), vin.TxID, prevAddr)
+			if label != "" {
+				flow.Inputs[i].SpentFrom = sanitizeLine(label)
+			}
+		}
+	}
 	m.txFlow = &TxFlowView{
-		Flow: TxFlowFromTransaction(tx,
-			func(addr string) bool { return mine[addr] },
-			func(addr string) bool { return change[addr] },
-			labels),
+		Flow:   flow,
 		Width:  m.width,
 		Height: m.height,
 	}

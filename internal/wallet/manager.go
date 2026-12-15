@@ -737,6 +737,15 @@ func (m *WalletManager) GetState() WalletStateSnapshot {
 	return m.state.Snapshot()
 }
 
+// GetStateHeader returns the scalar state fields without copying transactions
+// or UTXOs, for UI paths that only need sync metadata.
+func (m *WalletManager) GetStateHeader() WalletStateSnapshot {
+	if m.state == nil {
+		return WalletStateSnapshot{Status: SyncStatusDisconnected}
+	}
+	return m.state.HeaderSnapshot()
+}
+
 func (m *WalletManager) GetStatePtr() *WalletState {
 	return m.state
 }

@@ -68,6 +68,7 @@ func newFeeBumpModel(walletManager WalletService, txid string, rate float64, cac
 	m.bump = &feeBumpState{txID: txid, presetRate: rate}
 	m.addressInput.Blur()
 	m.step = SendStepFee
+	m.resolveFeeSource()
 	m.cursor = cursorFromFeeLevel(FeeLevelMedium)
 	if rate > 0 {
 		m.feeLevel = FeeLevelCustom

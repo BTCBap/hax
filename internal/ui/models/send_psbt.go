@@ -440,6 +440,55 @@ func (m SendModel) qrFrameTickCmd() tea.Cmd {
 	})
 }
 
+// maxURFragmentLen keeps each multi-part UR frame readable in an 80-column
+// terminal. A 250-byte CBOR fragment encodes to about 500-570 uppercase
+// bytewords characters with the UR header, rendering 65-69 QR modules wide
+// with the half-block renderer; larger fragments exceed 80 columns.
+const maxURFragmentLen = 250
+
+// maxURFrames caps the animated multi-part UR cycle so huge PSBTs do not
+// produce unbounded frame lists. All pure fragments are still emitted when
+// the payload needs more than this many.
+const maxURFrames = 64
+
+// encodeURQRFrames builds upper-case QR frame strings for psbtBytes. Small
+// payloads stay single-part; larger ones produce every pure fragment followed
+// by up to the same number of mixed fountain parts.
+func encodeURQRFrames(psbtBytes []byte) ([]string, error) {
+	encoder, err := ur.EncodePSBTMultiPart(psbtBytes, maxURFragmentLen)
+	if err != nil {
+		return nil, err
+	}
+	seqLen := encoder.Segments()
+	if seqLen <= 1 {
+		part := encoder.NextPart()
+		if part == "" {
+			return nil, fmt.Errorf("UR encoding produced no part")
+		}
+		return []string{strings.ToUpper(part)}, nil
+	}
+	mixed := seqLen
+	if seqLen+mixed > maxURFrames {
+		mixed = maxURFrames - seqLen
+		if mixed < 0 {
+			mixed = 0
+		}
+	}
+	total := seqLen + mixed
+	frames := make([]string, 0, total)
+	for i := 0; i < total; i++ {
+		part := encoder.NextPart()
+		if part == "" {
+			break
+		}
+		frames = append(frames, strings.ToUpper(part))
+	}
+	if len(frames) == 0 {
+		return nil, fmt.Errorf("UR encoding produced no parts")
+	}
+	return frames, nil
+}
+
 // generateQRFrames creates QR frame content from the current PSBT based on qrFormat.
 func (m *SendModel) generateQRFrames() {
 	if m.psbtBase64 == "" {
@@ -456,9 +505,13 @@ func (m *SendModel) generateQRFrames() {
 
 	switch m.qrFormat {
 	case "ur":
-		urStr := ur.EncodePSBTAsUR(psbtBytes)
-		// Uppercase for QR alphanumeric mode efficiency
-		m.qrFrames = []string{strings.ToUpper(urStr)}
+		frames, err := encodeURQRFrames(psbtBytes)
+		if err != nil {
+			m.qrFrames = nil
+			m.psbtExportErr = fmt.Errorf("UR encoding failed: %v", err)
+			return
+		}
+		m.qrFrames = frames
 	case "bbqr":
 		frames, err := bbqr.Encode(psbtBytes, bbqr.FileTypePSBT)
 		if err != nil {
@@ -933,13 +986,27 @@ func (m SendModel) viewURInput() string {
 
 	hint := styles.DimText.Render("(base64, hex or ur:crypto-psbt/...)")
 
+	// Reserved status line: always present so partial multi-part progress does
+	// not shift the input or help rows.
+	status := ""
+	if m.urDecoder != nil && !m.urDecoder.Complete() && m.urDecoder.PartsReceived() > 0 {
+		percent := int(m.urDecoder.Progress() * 100)
+		if percent < 0 {
+			percent = 0
+		} else if percent > 100 {
+			percent = 100
+		}
+		status = styles.HighlightText.Render(
+			fmt.Sprintf("Parts: %d received · %d%%", m.urDecoder.PartsReceived(), percent))
+	}
+
 	help := styles.RenderHelp(
 		styles.HK("enter", "import"),
 		styles.HK("esc", "cancel"),
 	)
 
 	return header + "\n" + subtitle + "\n\n" +
-		hint + "\n\n" +
+		hint + "\n" + status + "\n\n" +
 		m.urInput.View() + "\n\n" +
 		help
 }
