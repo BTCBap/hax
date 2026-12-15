@@ -205,6 +205,8 @@ Each item lists **what**, **why**, effort, priority, and a source tag where the 
 
 | Item | What | Why | Effort | Priority | Tag |
 |---|---|---|---|---|---|
+| Connection diagnostics | **Done.** A screen with backend type, server host, protocol version, block height, last sync, latency, and certificate fingerprint. | When sync stalls, users need one place to see what is wrong. | S | P1 | Inspired by Sparrow |
+| Configurable explorer | **Partial.** Add a setting to disable the mempool.space link or set a self-hosted explorer. History currently opens mempool.space directly (`history.go:1379`). | Opening a third-party explorer leaks the txid and the user's IP. | S | P1 | Inspired by Sparrow |
 | Connection diagnostics | **Partial.** A screen with backend type, server host, protocol version, block height, last sync, latency, and certificate fingerprint. | When sync stalls, users need one place to see what is wrong. | S | P1 | Inspired by Sparrow |
 | Configurable explorer | **Done.** Add a setting to disable the mempool.space link or set a self-hosted explorer. History currently opens mempool.space directly (`history.go:1379`). | Opening a third-party explorer leaks the txid and the user's IP. | S | P1 | Inspired by Sparrow |
 | Core cookie authentication | Read the `.cookie` file or accept a cookie path in addition to user/password. | Cookie auth is the default for a local Bitcoin Core node and avoids storing RPC credentials. | S | P2 | Inspired by Sparrow |

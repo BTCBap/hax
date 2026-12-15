@@ -25,6 +25,10 @@ func (m SettingsModel) View() string {
 		return m.viewBackupExport()
 	}
 
+	if m.showConnectionDiagnostics {
+		return m.viewConnectionDiagnostics()
+	}
+
 	// If showing mnemonic warning, show that screen
 	if m.showMnemonicWarning {
 		return m.viewMnemonicWarning()
@@ -149,6 +153,7 @@ func (m SettingsModel) View() string {
 		styles.HK("u", "unit:"+unitLabel),
 		styles.HK("g", fmt.Sprintf("gap:%d", m.gapLimit)),
 		styles.HK("b", "backend"),
+		styles.HK("x", "diagnostics"),
 		styles.HK("l", "import labels"),
 		styles.HK("B", "export backup"),
 	}

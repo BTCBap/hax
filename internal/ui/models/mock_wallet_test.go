@@ -33,8 +33,9 @@ type MockWalletManager struct {
 	HasPassphraseFn        func() bool
 
 	// Backend
-	SetBackendFn func(backend.BitcoinBackend) error
-	GetBackendFn func() backend.BitcoinBackend
+	SetBackendFn               func(backend.BitcoinBackend) error
+	GetBackendFn               func() backend.BitcoinBackend
+	GetConnectionDiagnosticsFn func() wallet.ConnectionDiagnostics
 
 	// Wallet lifecycle
 	CreateWalletFn          func(string, string, int) (string, error)
@@ -260,6 +261,13 @@ func (m *MockWalletManager) GetBackend() backend.BitcoinBackend {
 		return m.GetBackendFn()
 	}
 	return nil
+}
+
+func (m *MockWalletManager) GetConnectionDiagnostics() wallet.ConnectionDiagnostics {
+	if m.GetConnectionDiagnosticsFn != nil {
+		return m.GetConnectionDiagnosticsFn()
+	}
+	return wallet.ConnectionDiagnostics{}
 }
 
 // --- Wallet lifecycle ---
