@@ -222,6 +222,7 @@ func TestRPCBackend_CookieFileErrors(t *testing.T) {
 func TestRPCBackend_CookiePathHomeExpansion(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	bitcoinDir := filepath.Join(home, ".bitcoin")
 	if err := os.MkdirAll(bitcoinDir, 0o700); err != nil {
 		t.Fatalf("mkdir: %v", err)
