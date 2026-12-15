@@ -1,6 +1,9 @@
 package models
 
 import (
+	"fmt"
+
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +80,12 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.hwiDevices = hwiDevicesForLayout()
 			return m
 		},
+		"send_ur_input": func(w *MockWalletManager) screenModel {
+			return urInputIdleForLayout(w)
+		},
+		"send_ur_input_partial": func(w *MockWalletManager) screenModel {
+			return urInputPartialForLayout(w)
+		},
 		"send_psbt_multisig": func(w *MockWalletManager) screenModel {
 			w.IsMultisigFn = func() bool { return true }
 			w.CanSignMultisigLocallyFn = func() bool { return true }
@@ -91,6 +100,49 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			advanceToPSBTExport(&m)
 			m.psbtSigsAdded = 1
 			m.psbtSigsTotal = 2
+			return m
+		},
+		"send_fee": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeEstimates = testFeeEstimates()
+			m.feeServerName = "electrum.example.com"
+			m.feeUpdatedAt = time.Now().Add(-12 * time.Second)
+			m.estimatedSize = 141
+			m.estimatedFee = 141
+			return m
+		},
+		"send_fee_loading": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = "electrum.example.com"
+			return m
+		},
+		"send_fee_error": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = "electrum.example.com"
+			m.err = fmt.Errorf("fee estimates unavailable: a long backend error that must stay within the terminal width")
+			return m
+		},
+		"send_fee_custom": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeEstimates = testFeeEstimates()
+			m.feeServerName = "electrum.example.com"
+			m.feeUpdatedAt = time.Now().Add(-12 * time.Second)
+			m.feeLevel = FeeLevelCustom
+			m.cursor = cursorFromFeeLevel(FeeLevelCustom)
+			m.customFeeRate = 5
+			return m
+		},
+		"send_fee_editing_custom": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 100_000, testUTXOs())
+			m.step = SendStepFee
+			m.feeServerName = strings.Repeat("long-server-name-", 8) + "example.com"
+			m.editingCustom = true
+			m.customFeeInput.Focus()
+			m.customFeeInput.SetValue("5")
 			return m
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
@@ -135,6 +187,44 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			a.verify.State = AddressVerifyMismatch
 			a.verify.DeviceAddress = verifyTestDevice
 			return a
+		},
+		"addresses_sign_input": func(w *MockWalletManager) screenModel {
+			a := signAddressesModel(w, 80, 24)
+			a.table.SetCursor(1)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			a.sign.input.SetValue(strings.Repeat("message ", 20))
+			return a
+		},
+		"addresses_sign_result": func(w *MockWalletManager) screenModel {
+			w.SignMessageFn = func(string, string) (string, error) {
+				return strings.Repeat("QUJD", 80), nil
+			}
+			a := signAddressesModel(w, 80, 24)
+			a.table.SetCursor(1)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			a.sign.input.SetValue("Hello World")
+			model, _ = a.Update(keyCode(tea.KeyEnter))
+			return model.(AddressesModel)
+		},
+		"addresses_sign_error": func(w *MockWalletManager) screenModel {
+			w.SignMessageFn = func(string, string) (string, error) {
+				return "", errors.New(strings.Repeat("Message signing needs a seed wallet and an unlocked key; ", 4))
+			}
+			a := signAddressesModel(w, 80, 24)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			model, _ = a.Update(keyCode(tea.KeyEnter))
+			return model.(AddressesModel)
+		},
+		"addresses_sign_notice": func(w *MockWalletManager) screenModel {
+			w.IsHardwareWalletFn = func() bool { return true }
+			w.IsWatchOnlyFn = func() bool { return true }
+			w.IsMultisigFn = func() bool { return false }
+			a := signAddressesModel(w, 80, 24)
+			model, _ := a.Update(keyRunes("s"))
+			return model.(AddressesModel)
 		},
 		"utxos": func(w *MockWalletManager) screenModel { return NewUTXOsModel(w, nil) },
 		"utxos_filter": func(w *MockWalletManager) screenModel {
@@ -195,7 +285,7 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m := NewSettingsModel(w, nil)
 			m.showLabelImport = true
 			m.labelImportStage = labelImportStagePreview
-			m.labelImportPreview = bip329Preview{Tx: 2, Addr: 1, Output: 2, Frozen: 1}
+			m.labelImportPreview = bip329Preview{Tx: 2, Addr: 1, Output: 2, Input: 1, Frozen: 1}
 			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
 			return m
 		},

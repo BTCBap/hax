@@ -5,6 +5,11 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
+
+- Send's fee step shows which server the estimates came from and how old they are.
+
+- Addresses: s signs a message with the selected address (BIP322 simple, native SegWit and Taproot, seed wallets).
 - Settings: x shows connection diagnostics (server, version, block height, last sync, latency, certificate pin).
 - Receive warns when the shown address was already used and points to a fresh one.
 - Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
@@ -15,13 +20,18 @@ This is a lightweight project changelog, not a strict release ledger.
 - `explorer_url` config setting to use your own block explorer or turn explorer links off.
 - Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
+- BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
+- Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
+- History search, the Dashboard and the UTXOs screen are faster on large wallets, with the History search keystroke ~17x faster, the Dashboard view ~2.6x faster and the UTXO view ~1.4x faster with 61% fewer allocations.
 
 ### Fixed
 - Settings exports and copies use the wallet's active account instead of whichever account is listed first.
+
+- Koinly CSV export quotes labels properly, so commas, quotes and line breaks survive, and labels that look like spreadsheet formulas are neutralized; amounts are exact.
 - Cookie file reads clean the resolved path, the cookie read is annotated for gosec, and its home-expansion test runs hermetically on Windows.
 - Settings shows the correct coin type (0' on mainnet) in account derivation paths.
 
