@@ -77,7 +77,7 @@ Ship the missing inspection and safety layers around the existing engine:
 | 6. Stealth mode | **Done.** | `z` masks amounts keeping units; review/PSBT/bump/visualizer screens show real values; "◌ hidden" badge. No shimmer animation. |
 | 7. Unified backup export | **Partial.** | Settings export of descriptors plus labels to an owner-only file; restore-check flow and completion moment not added. |
 | 8. UTXO upgrade | **Partial.** | Summary line (total, mempool, frozen), Value/Age/Confs/Address/Label/frozen columns, sort keys, trailing helper; search added; script type column not added. |
-| 9. Multi-part UR | **Not started** | |
+| 9. Multi-part UR | **Done.** | Fountain-coded multi-part UR PSBT QR frames (pure then mixed) and multi-part UR paste/entry with progress; single-part UR and BBQr unchanged. |
 | 10. Fee view | **Done.** | Fees screen (`F` from the Dashboard) with tiered estimates from the selected backend only, ETA, source label, refresh; mempool histogram from Electrum (terminals 30+ rows). |
 | Also delivered (not in top ten) | **Done.** | Hardware-wallet on-device address verification panel (`v` in Receive/Addresses; match/mismatch with differing groups highlighted); passphrase badge on the dashboard; grey helper text right of the selected item across menus; progress percentages derived from completed steps (never 100% early, monotonic, fixed width). |
 
@@ -178,7 +178,7 @@ Each item lists **what**, **why**, effort, priority, and a source tag where the 
 |---|---|---|---|---|---|
 | Real-device validation matrix | **Partial.** Complete `docs/hardware-wallet-compatibility.md` with real devices for single-sig, 2-of-3, RBF, CPFP, and address verification. | Emulator coverage is strong; the release claim needs real-device evidence. This is a release gate. | M | P1 | Inspired by Sparrow |
 | Per-account descriptor export | **Partial.** Export the descriptor for the account currently in focus; the menu currently always uses `accounts[0]` (`settings.go:566`). | Multi-account wallets currently export the wrong descriptor from the menu. | S | P1 | Inspired by Sparrow |
-| Multi-part UR send and receive | **Partial.** Add fountain encoding for UR PSBTs and descriptors, and a decoder that accepts multiple frames. Keep BBQr for devices that use it (`send_psbt.go:438`). | Single-part UR limits PSBT size; QR-only signers need multi-frame support. | M | P1 | Inspired by Sparrow |
+| Multi-part UR send and receive | **Done.** Fountain-coded multi-part UR PSBT QR frames and multi-part UR paste/entry with progress; single-part UR and BBQr remain. | Single-part UR limits PSBT size; QR-only signers need multi-frame support. | M | P1 | Inspired by Sparrow |
 | Signing progress for multisig | **Done.** Show which cosigner fingerprints have signed, which are missing, and the next required action (`CountPSBTSigners`, `psbt.go:187`). | Multisig signing is a coordination task; a progress view removes guesswork. | S | P1 | Inspired by Sparrow |
 | BIP129 BSMS | Export and import BSMS setup records, with the existing multisig config as the fallback format (`backup.go:104`). | Standardizes coordinator and cosigner exchange beyond hax's JSON. | M | P2 | Inspired by Sparrow |
 | Animated QR controls | **Partial.** Pause, step, and change frame rate for BBQr and UR playback. | Large PSBTs animate quickly; users need to control the stream for slower cameras. | S | P2 | Inspired by Sparrow |

@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
 - Settings: x shows connection diagnostics (server, version, block height, last sync, latency, certificate pin).
 - Receive warns when the shown address was already used and points to a fresh one.
 - Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
