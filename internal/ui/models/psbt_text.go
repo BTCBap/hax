@@ -102,15 +102,16 @@ func (m *SendModel) startPSBTImport(text string) (bool, tea.Cmd) {
 // a PSBTFileMsg import, the same path file imports use.
 func (m SendModel) importPSBTBase64(b64 string) tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 
 	return func() tea.Msg {
 		if walletMgr == nil {
-			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("wallet is not available")}
+			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("wallet is not available"), Session: session}
 		}
 
 		result, err := walletMgr.ImportPSBTFromBase64(b64)
 		if err != nil {
-			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid PSBT: %w", err)}
+			return PSBTFileMsg{Operation: "import", Err: fmt.Errorf("invalid PSBT: %w", err), Session: session}
 		}
 
 		return PSBTFileMsg{
@@ -119,6 +120,7 @@ func (m SendModel) importPSBTBase64(b64 string) tea.Cmd {
 			Base64:    b64,
 			Result:    result,
 			SigsAdded: wallet.CountPSBTSigners(result.Packet),
+			Session:   session,
 		}
 	}
 }

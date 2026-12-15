@@ -37,6 +37,9 @@ type UnlockModel struct {
 	// Set by auto-lock: the wallet to preselect and why we are here.
 	preferredWallet string
 	notice          string
+	// forceSelection shows the wallet list even with a single wallet and
+	// without preselecting one (used after switching wallets).
+	forceSelection bool
 
 	// In-process throttle after consecutive failed passwords. It delays
 	// guesses without locking the user out of their funds.
@@ -58,18 +61,24 @@ type UnlockModel struct {
 type UnlockResultMsg struct {
 	Success bool
 	Err     error
+	// Session is the wallet session that requested the unlock.
+	Session int
 }
 
 // WalletListMsg carries the list of available wallets
 type WalletListMsg struct {
 	Wallets []string
 	Err     error
+	// Session is the wallet session that requested the list.
+	Session int
 }
 
 // SyncResultMsg is sent when address sync completes
 type SyncResultMsg struct {
 	Success bool
 	Err     error
+	// Session is the wallet session that requested the sync.
+	Session int
 }
 
 func NewUnlockModel(walletManager WalletService) UnlockModel {
@@ -106,11 +115,13 @@ func (m UnlockModel) Init() tea.Cmd {
 }
 
 func (m UnlockModel) fetchWalletList() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		wallets, err := m.walletManager.ListWallets()
 		return WalletListMsg{
 			Wallets: wallets,
 			Err:     err,
+			Session: session,
 		}
 	}
 }
@@ -129,21 +140,25 @@ func unlockBackoff(failures int) time.Duration {
 }
 
 func (m UnlockModel) unlockWallet() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		err := m.walletManager.UnlockWallet(m.walletName, m.passwordInput.Value())
 		return UnlockResultMsg{
 			Success: err == nil,
 			Err:     err,
+			Session: session,
 		}
 	}
 }
 
 func (m UnlockModel) syncAddresses() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		err := m.walletManager.SyncAddressUsage(0) // Sync account 0
 		return SyncResultMsg{
 			Success: err == nil,
 			Err:     err,
+			Session: session,
 		}
 	}
 }
@@ -185,20 +200,27 @@ func (m UnlockModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.walletList = msg.Wallets
 			m.passwordInput.SetValue("")
 			if len(msg.Wallets) > 0 {
-				m.walletName = msg.Wallets[0]
-				for i, w := range msg.Wallets {
-					if m.preferredWallet != "" && w == m.preferredWallet {
-						m.walletName, m.selectedWallet, m.cursor = w, i, i
-						m.passwordInput.Focus()
-						cmds = append(cmds, textinput.Blink)
+				if m.forceSelection {
+					m.walletName = ""
+					m.selectedWallet = 0
+					m.cursor = 0
+					m.passwordInput.Blur()
+				} else {
+					m.walletName = msg.Wallets[0]
+					for i, w := range msg.Wallets {
+						if m.preferredWallet != "" && w == m.preferredWallet {
+							m.walletName, m.selectedWallet, m.cursor = w, i, i
+							m.passwordInput.Focus()
+							cmds = append(cmds, textinput.Blink)
+						}
 					}
-				}
-				if !m.passwordInput.Focused() {
-					if len(msg.Wallets) == 1 {
-						m.passwordInput.Focus()
-						cmds = append(cmds, textinput.Blink)
-					} else {
-						m.passwordInput.Blur()
+					if !m.passwordInput.Focused() {
+						if len(msg.Wallets) == 1 {
+							m.passwordInput.Focus()
+							cmds = append(cmds, textinput.Blink)
+						} else {
+							m.passwordInput.Blur()
+						}
 					}
 				}
 			}
@@ -258,7 +280,7 @@ func (m UnlockModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		// If selecting wallet from list
-		if len(m.walletList) > 1 && !m.passwordInput.Focused() {
+		if m.showsWalletSelection() {
 			return m.handleWalletSelection(msg)
 		}
 
@@ -276,7 +298,7 @@ func (m UnlockModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				return m, func() tea.Msg { return msg }
 			}
 		case "esc":
-			if len(m.walletList) > 1 && m.passwordInput.Focused() {
+			if m.passwordInput.Focused() && m.hasWalletList() {
 				// Go back to wallet selection
 				m.passwordInput.Blur()
 				return m, nil
@@ -314,6 +336,16 @@ func (m UnlockModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 	}
 
 	return m, tea.Batch(cmds...)
+}
+
+// hasWalletList reports whether the wallet selection list is usable.
+func (m UnlockModel) hasWalletList() bool {
+	return len(m.walletList) > 1 || (m.forceSelection && len(m.walletList) > 0)
+}
+
+// showsWalletSelection reports whether the view is showing the wallet list.
+func (m UnlockModel) showsWalletSelection() bool {
+	return m.hasWalletList() && !m.passwordInput.Focused()
 }
 
 func (m *UnlockModel) handleWalletSelection(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
@@ -358,7 +390,7 @@ func (m UnlockModel) View() string {
 		content = m.renderUnlocking()
 	} else if m.syncing {
 		content = m.renderSyncing()
-	} else if len(m.walletList) > 1 && !m.passwordInput.Focused() {
+	} else if m.showsWalletSelection() {
 		content = m.renderWalletSelection()
 	} else {
 		content = m.renderPasswordEntry()
@@ -469,7 +501,7 @@ func (m UnlockModel) renderSyncing() string {
 }
 
 func (m UnlockModel) renderHelp() string {
-	if len(m.walletList) > 1 && !m.passwordInput.Focused() {
+	if m.showsWalletSelection() {
 		return styles.RenderHelp(
 			styles.HK("↑/↓", "select"),
 			styles.HK("enter", "choose"),
@@ -478,7 +510,7 @@ func (m UnlockModel) renderHelp() string {
 	}
 
 	escDesc := "quit"
-	if len(m.walletList) > 1 {
+	if m.hasWalletList() {
 		escDesc = "back"
 	}
 	normalHelp := styles.RenderHelp(

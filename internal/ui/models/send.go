@@ -204,24 +204,32 @@ type SendModel struct {
 type FeeEstimatesMsg struct {
 	Estimates *api.FeeEstimates
 	Err       error
+	// Session is the wallet session that requested the estimates.
+	Session int
 }
 
 // UTXOsMsg carries available UTXOs
 type UTXOsMsg struct {
 	UTXOs []api.UTXO
 	Err   error
+	// Session is the wallet session that requested the UTXOs.
+	Session int
 }
 
 // BroadcastMsg carries broadcast result
 type BroadcastMsg struct {
 	TxID string
 	Err  error
+	// Session is the wallet session that broadcast the transaction.
+	Session int
 }
 
 // TxPreviewMsg carries transaction preview details
 type TxPreviewMsg struct {
 	Result *wallet.PSBTResult
 	Err    error
+	// Session is the wallet session that produced the preview.
+	Session int
 }
 
 // PSBTExportMsg carries PSBT export result
@@ -231,12 +239,16 @@ type PSBTExportMsg struct {
 	SigsTotal int                // Total signatures needed (M of N)
 	Result    *wallet.PSBTResult // The PSBT result for further operations
 	Err       error
+	// Session is the wallet session that produced the PSBT.
+	Session int
 }
 
 // RawHexExportMsg carries raw transaction hex export result
 type RawHexExportMsg struct {
 	Hex string
 	Err error
+	// Session is the wallet session that produced the raw transaction.
+	Session int
 }
 
 // PSBTFileMsg carries result of PSBT file operations (save/load)
@@ -247,12 +259,16 @@ type PSBTFileMsg struct {
 	SigsAdded int                // For imports: signature count
 	Operation string             // "export" or "import"
 	Err       error
+	// Session is the wallet session that produced the file result.
+	Session int
 }
 
 // HWIEnumerateMsg carries list of detected hardware wallets
 type HWIEnumerateMsg struct {
 	Devices []wallet.HardwareDevice
 	Err     error
+	// Session is the wallet session that requested the device list.
+	Session int
 }
 
 // HWISignMsg carries result of hardware wallet signing
@@ -260,10 +276,15 @@ type HWISignMsg struct {
 	SignedPSBT string
 	SigsAdded  int
 	Err        error
+	// Session is the wallet session that signed the PSBT.
+	Session int
 }
 
 // QRFrameTickMsg advances animated QR code to the next frame
-type QRFrameTickMsg struct{}
+type QRFrameTickMsg struct {
+	// Session is the wallet session that scheduled the tick.
+	Session int
+}
 
 func NewSendModel(walletManager WalletService, cachedBalance api.Satoshi, cachedUTXOs []api.UTXO) SendModel {
 	// Create address input
@@ -375,17 +396,19 @@ func (m SendModel) Init() tea.Cmd {
 }
 
 func (m SendModel) fetchFeeEstimates() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		fees, err := m.walletManager.GetFeeEstimates()
-		return FeeEstimatesMsg{Estimates: fees, Err: err}
+		return FeeEstimatesMsg{Estimates: fees, Err: err, Session: session}
 	}
 }
 
 func (m SendModel) fetchUTXOs() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		utxos, err := m.walletManager.GetUTXOs(0) // Account 0
 		if err != nil {
-			return UTXOsMsg{Err: err}
+			return UTXOsMsg{Err: err, Session: session}
 		}
 
 		// Calculate balance
@@ -394,7 +417,7 @@ func (m SendModel) fetchUTXOs() tea.Cmd {
 			balance += utxo.Value
 		}
 
-		return UTXOsMsg{UTXOs: utxos, Err: nil}
+		return UTXOsMsg{UTXOs: utxos, Err: nil, Session: session}
 	}
 }
 
@@ -424,6 +447,7 @@ func (m SendModel) previewTransaction() tea.Cmd {
 
 	// Capture values needed for the closure
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	sendAll := m.sendAll
 
 	return func() tea.Msg {
@@ -435,7 +459,7 @@ func (m SendModel) previewTransaction() tea.Cmd {
 				totalInput += u.Value
 			}
 			if totalInput == 0 {
-				return TxPreviewMsg{Err: fmt.Errorf("no UTXOs selected for MAX spend")}
+				return TxPreviewMsg{Err: fmt.Errorf("no UTXOs selected for MAX spend"), Session: session}
 			}
 
 			maxAmount := totalInput
@@ -448,22 +472,22 @@ func (m SendModel) previewTransaction() tea.Cmd {
 					selectedUTXOs, // User-selected UTXOs
 				)
 				if err == nil {
-					return TxPreviewMsg{Result: result}
+					return TxPreviewMsg{Result: result, Session: session}
 				}
 
 				// Parse "insufficient funds: have X sats, need Y sats" and reduce by the deficit.
 				have, need, ok := parseInsufficientFundsValues(err)
 				if !ok || need <= have {
-					return TxPreviewMsg{Err: err}
+					return TxPreviewMsg{Err: err, Session: session}
 				}
 				deficit := need - have
 				if deficit <= 0 || maxAmount <= deficit {
-					return TxPreviewMsg{Err: err}
+					return TxPreviewMsg{Err: err, Session: session}
 				}
 				maxAmount -= deficit
 			}
 
-			return TxPreviewMsg{Err: fmt.Errorf("failed to derive MAX spend amount after retrying fee reconciliation")}
+			return TxPreviewMsg{Err: fmt.Errorf("failed to derive MAX spend amount after retrying fee reconciliation"), Session: session}
 		}
 
 		result, err := walletMgr.PreviewBatchTransaction(
@@ -474,10 +498,10 @@ func (m SendModel) previewTransaction() tea.Cmd {
 		)
 
 		if err != nil {
-			return TxPreviewMsg{Err: err}
+			return TxPreviewMsg{Err: err, Session: session}
 		}
 
-		return TxPreviewMsg{Result: result}
+		return TxPreviewMsg{Result: result, Session: session}
 	}
 }
 
@@ -937,6 +961,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 // so dashboard/UTXO screens do not stay stale while waiting for notifications.
 func (m *SendModel) postBroadcastRefreshCmd() tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	return func() tea.Msg {
 		before := walletMgr.GetState()
 		walletMgr.RefreshCacheWithOptions(wallet.RefreshOptions{
@@ -949,6 +974,7 @@ func (m *SendModel) postBroadcastRefreshCmd() tea.Cmd {
 		return PostBroadcastRefreshDoneMsg{
 			BalanceChange: after.Balance - before.Balance,
 			State:         after,
+			Session:       session,
 		}
 	}
 }

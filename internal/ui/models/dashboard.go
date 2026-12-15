@@ -71,6 +71,8 @@ type MainDashboardModel struct {
 type BalanceMsg struct {
 	Balance api.Satoshi
 	Err     error
+	// Session is the wallet session that requested the balance.
+	Session int
 }
 
 // RefreshBalanceMsg triggers a balance refresh with sync
@@ -148,19 +150,22 @@ func (m MainDashboardModel) breatheTick() tea.Cmd {
 }
 
 func (m MainDashboardModel) refreshCacheCmd() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		m.walletManager.RefreshCache()
-		return StateChangedMsg{State: m.walletManager.GetState()}
+		return StateChangedMsg{State: m.walletManager.GetState(), Session: session}
 	}
 }
 
 // fetchBalance prefers cached balance data and falls back to the backend.
 func fetchBalance(wm WalletService) tea.Cmd {
+	session := walletSessionOf(wm)
 	return func() tea.Msg {
 		if !wm.IsUnlocked() {
 			return BalanceMsg{
 				Balance: 0,
 				Err:     fmt.Errorf("wallet is not unlocked"),
+				Session: session,
 			}
 		}
 
@@ -168,6 +173,7 @@ func fetchBalance(wm WalletService) tea.Cmd {
 			return BalanceMsg{
 				Balance: cached,
 				Err:     nil,
+				Session: session,
 			}
 		}
 
@@ -176,11 +182,13 @@ func fetchBalance(wm WalletService) tea.Cmd {
 			return BalanceMsg{
 				Balance: 0,
 				Err:     fmt.Errorf("could not fetch balance: %v", err),
+				Session: session,
 			}
 		}
 		return BalanceMsg{
 			Balance: balance,
 			Err:     nil,
+			Session: session,
 		}
 	}
 }

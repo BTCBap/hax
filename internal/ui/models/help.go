@@ -228,6 +228,7 @@ func (m HelpModel) renderKeyboardShortcuts() string {
 	lines = append(lines, m.shortcut("q", "Back on many screens; some dialogs use esc only; quit from dashboard"))
 	lines = append(lines, m.shortcut("?", "Open help from dashboard / close help"))
 	lines = append(lines, m.shortcut("ctrl+c", "Quit application"))
+	lines = append(lines, m.shortcut("L", "Switch wallet (lock and choose another wallet)"))
 
 	// Dashboard
 	lines = append(lines, "")

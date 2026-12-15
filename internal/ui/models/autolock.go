@@ -57,11 +57,26 @@ func (m RootModel) shouldAutoLock(now time.Time) bool {
 	return m.walletManager != nil && m.walletManager.IsUnlocked()
 }
 
-// autoLock locks the wallet, drops every screen that may hold wallet data and
-// shows the unlock screen with the same wallet preselected.
-func (m RootModel) autoLock() (RootModel, tea.Cmd) {
-	name := m.walletManager.GetWalletName()
-	minutes := int(m.autoLockAfter().Round(time.Minute) / time.Minute)
+// canSwitchWallet reports whether the wallet is unlocked and no broadcast is
+// in progress, so it is safe to lock and return to wallet selection.
+func (m RootModel) canSwitchWallet() bool {
+	if m.walletManager == nil || !m.walletManager.IsUnlocked() {
+		return false
+	}
+	switch m.state {
+	case StateSplash, StateWalletSetup, StateUnlock:
+		return false
+	case StateSend:
+		if sm, ok := m.sendModel.(SendModel); ok && sm.step == SendStepBroadcasting {
+			return false
+		}
+	}
+	return true
+}
+
+// lockAndDropScreens locks the wallet, clears the clipboard and drops every
+// screen that may hold wallet data.
+func (m RootModel) lockAndDropScreens() RootModel {
 	m.walletManager.LockWallet()
 	clearClipboard()
 
@@ -78,6 +93,16 @@ func (m RootModel) autoLock() (RootModel, tea.Cmd) {
 	// credentials, so drop them rather than keeping them resident.
 	m.walletSetupModel = nil
 	m.connectionSetupModel = nil
+	m.lastActivity = time.Time{}
+	return m
+}
+
+// autoLock locks the wallet, drops every screen that may hold wallet data and
+// shows the unlock screen with the same wallet preselected.
+func (m RootModel) autoLock() (RootModel, tea.Cmd) {
+	name := m.walletManager.GetWalletName()
+	minutes := int(m.autoLockAfter().Round(time.Minute) / time.Minute)
+	m = m.lockAndDropScreens()
 
 	um := NewUnlockModel(m.walletManager)
 	um.preferredWallet = name
@@ -88,10 +113,39 @@ func (m RootModel) autoLock() (RootModel, tea.Cmd) {
 	}
 	m.unlockModel = um
 	m.state = StateUnlock
-	m.lastActivity = time.Time{}
 	if m.width > 0 {
 		sized, _ := m.unlockModel.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
 		m.unlockModel = sized
 	}
 	return m, m.unlockModel.Init()
+}
+
+// switchWallet locks the current wallet, drops its screens and listener
+// subscriptions, and shows the wallet selection list without preselecting one.
+func (m RootModel) switchWallet() (RootModel, tea.Cmd) {
+	m = m.lockAndDropScreens()
+	m.alertModel.Clear()
+	m.err = nil
+	m.setupNetwork = ""
+	m.contentViewport.SetContent("")
+	m.contentViewport.GotoTop()
+
+	var listenCmd tea.Cmd
+	m, listenCmd = m.restartListener()
+
+	um := NewUnlockModel(m.walletManager)
+	um.forceSelection = true
+	um.notice = "Wallet locked. Choose a wallet."
+	m.unlockModel = um
+	m.state = StateUnlock
+	if m.width > 0 {
+		sized, _ := m.unlockModel.Update(tea.WindowSizeMsg{Width: m.width, Height: m.height})
+		m.unlockModel = sized
+	}
+	m.contentViewport.SetContent(m.unlockModel.View())
+	out := []tea.Cmd{m.unlockModel.Init()}
+	if listenCmd != nil {
+		out = append(out, listenCmd)
+	}
+	return m, tea.Batch(out...)
 }

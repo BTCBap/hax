@@ -2,6 +2,7 @@ package models
 
 import (
 	"fmt"
+	"sync/atomic"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
@@ -137,14 +138,25 @@ type MockWalletManager struct {
 	ExportUnifiedBackupFn  func() ([]byte, error)
 
 	// Internal state for tests
-	state *wallet.WalletState
+	state   *wallet.WalletState
+	session atomic.Int64
 }
 
 // NewMockWalletManager creates a MockWalletManager with sensible defaults.
 func NewMockWalletManager() *MockWalletManager {
-	return &MockWalletManager{
+	m := &MockWalletManager{
 		state: wallet.NewWalletState(),
 	}
+	m.session.Store(1)
+	return m
+}
+
+// WalletSession returns the mock's wallet session generation.
+func (m *MockWalletManager) WalletSession() int {
+	if m.session.Load() == 0 {
+		m.session.CompareAndSwap(0, 1)
+	}
+	return int(m.session.Load())
 }
 
 // --- State ---
@@ -318,6 +330,8 @@ func (m *MockWalletManager) LockWallet() {
 	if m.LockWalletFn != nil {
 		m.LockWalletFn()
 	}
+	_ = m.WalletSession()
+	m.session.Add(1)
 }
 
 func (m *MockWalletManager) ListWallets() ([]string, error) {

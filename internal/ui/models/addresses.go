@@ -342,6 +342,7 @@ func (m *AddressesModel) beginVerify(a AddrDisplayInfo) {
 // address so the user can compare it.
 func (m AddressesModel) verifyAddressOnDevice(a AddrDisplayInfo) tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	address := a.Address
 	path := a.Path
 	attempt := m.verify.Attempt()
@@ -349,6 +350,7 @@ func (m AddressesModel) verifyAddressOnDevice(a AddrDisplayInfo) tea.Cmd {
 		return HWIVerifyMsg{
 			Err:     walletMgr.DisplayAddressOnDevice(address, path),
 			Attempt: attempt,
+			Session: session,
 		}
 	}
 }
