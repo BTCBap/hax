@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Settings descriptor export can switch between accounts and save every account's descriptor in one file; the descriptor QR now matches the chosen account.
 - Settings: x shows connection diagnostics (server, version, block height, last sync, latency, certificate pin).
 - Receive warns when the shown address was already used and points to a fresh one.
 - Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
