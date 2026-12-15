@@ -114,3 +114,57 @@ func TestSaveRejectsInvalidBackend(t *testing.T) {
 		t.Fatalf("invalid config was written to disk: %v", err)
 	}
 }
+
+func TestValidateExplorerURL(t *testing.T) {
+	cm := newTestConfigManager(t)
+	tests := []struct {
+		name      string
+		explorer  string
+		wantValid bool
+	}{
+		{name: "empty default", explorer: "", wantValid: true},
+		{name: "off", explorer: "off", wantValid: true},
+		{name: "https template", explorer: "https://mempool.example.com/tx/{txid}", wantValid: true},
+		{name: "http template", explorer: "http://localhost:8080/tx/{txid}", wantValid: true},
+		{name: "missing placeholder", explorer: "https://mempool.example.com/tx/", wantValid: false},
+		{name: "bad scheme", explorer: "ftp://mempool.example.com/tx/{txid}", wantValid: false},
+		{name: "no scheme", explorer: "mempool.example.com/tx/{txid}", wantValid: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &AppConfig{Version: 1, ExplorerURL: tt.explorer}
+			got := cm.Validate(cfg)
+			if got.Valid != tt.wantValid {
+				t.Fatalf("Validate(explorer_url=%q).Valid = %v, want %v (errors: %+v)",
+					tt.explorer, got.Valid, tt.wantValid, got.Errors)
+			}
+		})
+	}
+}
+
+func TestLoadExplorerURL(t *testing.T) {
+	cm := newTestConfigManager(t)
+	raw := `{"version":1,"first_run_complete":true,"explorer_url":"off"}`
+	if err := os.WriteFile(cm.ConfigPath(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cm.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ExplorerURL != "off" {
+		t.Fatalf("explorer_url = %q, want off", got.ExplorerURL)
+	}
+
+	rawOld := `{"version":1,"first_run_complete":true}`
+	if err := os.WriteFile(cm.ConfigPath(), []byte(rawOld), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err = cm.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ExplorerURL != "" {
+		t.Fatalf("old config explorer_url = %q, want empty", got.ExplorerURL)
+	}
+}

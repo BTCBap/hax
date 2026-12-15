@@ -3,6 +3,7 @@ package models
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -36,6 +37,23 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
 		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
 		"send":      func(w *MockWalletManager) screenModel { return NewSendModel(w, 0, nil) },
+		"send_complete": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 1_500_000, nil)
+			m.step = SendStepComplete
+			m.txID = sentTestTxID
+			m.recipients = []Recipient{{Address: "tb1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l", Amount: 100_000}}
+			m.estimatedFee = 141
+			return m
+		},
+		"send_complete_explorer_off": func(w *MockWalletManager) screenModel {
+			m := NewSendModel(w, 1_500_000, nil)
+			m.step = SendStepComplete
+			m.txID = sentTestTxID
+			m.explorerURL = "off"
+			m.recipients = []Recipient{{Address: "tb1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l", Amount: 100_000}}
+			m.estimatedFee = 141
+			return m
+		},
 		"send_hwi_devices": func(w *MockWalletManager) screenModel {
 			m := NewSendModel(w, 0, nil)
 			m.showPSBTExport = true
@@ -43,8 +61,31 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.hwiDevices = hwiDevicesForLayout()
 			return m
 		},
+		"send_psbt_multisig": func(w *MockWalletManager) screenModel {
+			w.IsMultisigFn = func() bool { return true }
+			w.CanSignMultisigLocallyFn = func() bool { return true }
+			w.GetCosignerSigningStatFn = func(*wallet.PSBTResult) []wallet.CosignerSigningStatus {
+				return []wallet.CosignerSigningStatus{
+					{Name: "Alice", Fingerprint: "c6f69ea5", HasSigned: true},
+					{Name: "A very long cosigner name that would run past the right edge if not truncated properly", Fingerprint: "1234abcd"},
+					{Name: "Carol", Fingerprint: "deadbeef"},
+				}
+			}
+			m := NewSendModel(w, 50000, testUTXOs())
+			advanceToPSBTExport(&m)
+			m.psbtSigsAdded = 1
+			m.psbtSigsTotal = 2
+			return m
+		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
+		"history_explorer_off": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.explorerURL = "off"
+			m.statusMsg = explorerLinksOffStatus
+			m.statusTime = time.Now()
+			return m
+		},
 		"history_speedup": func(w *MockWalletManager) screenModel {
 			return newSpeedUpHistoryLayout(w, false)
 		},
@@ -169,6 +210,14 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return m
 		},
 		"connection": func(*MockWalletManager) screenModel { return NewConnectionSetupModel(nil, false) },
+		"connection_rpc": func(*MockWalletManager) screenModel {
+			m := NewConnectionSetupModel(nil, false)
+			m.step = StepConfigureRPC
+			m.hostInput.SetValue("node.example.com")
+			m.userInput.SetValue("user")
+			m.cookieInput.SetValue("~/Library/Application Support/Bitcoin/.cookie")
+			return m
+		},
 	}
 	mocks := map[string]func() *MockWalletManager{"empty": NewMockWalletManager, "hostile": hostileMock}
 	for name, build := range builders {
@@ -246,5 +295,26 @@ func TestHistory_ColumnsFitTerminal(t *testing.T) {
 	m.width = 120
 	if m.effectiveColumnWidths() != m.columnWidths {
 		t.Fatal("wide terminals should keep the configured widths")
+	}
+}
+
+func TestSendMultisigSigningProgressLayoutStable(t *testing.T) {
+	var wantLines, wantContentLines int
+	for signed := 0; signed <= 2; signed++ {
+		m := newMultisigProgressSend(t, signed)
+		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		view := updated.View()
+		assertFits(t, view, 80)
+		lines := requireLineCount(t, view)
+		send := updated.(SendModel)
+		_, content, _ := send.buildPSBTExportScrollable()
+		contentLines := strings.Count(content, "\n") + 1
+		if signed == 0 {
+			wantLines = lines
+			wantContentLines = contentLines
+		} else if lines != wantLines || contentLines != wantContentLines {
+			t.Fatalf("%d signatures: view %d lines (want %d), content %d lines (want %d)",
+				signed, lines, wantLines, contentLines, wantContentLines)
+		}
 	}
 }

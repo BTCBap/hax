@@ -189,10 +189,7 @@ func (m SettingsModel) viewBackupExportResult() string {
 	inner[rowsHeight+2] = ""
 	inner[rowsHeight+3] = styles.DimText.Render("esc back to settings")
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.BitcoinOrange).
-		Padding(0, 1).
+	return styles.EditBoxStyle.
 		Width(m.backupTray.contentWidth + 4).
 		Render(strings.Join(inner, "\n"))
 }

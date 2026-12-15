@@ -53,8 +53,7 @@ type TransactionHistoryModel struct {
 	speedUp *speedUpTrayState
 
 	// Copy state
-	showCopied   bool
-	copiedTime   time.Time
+	copyStatus
 	exportedFile string // Name of exported file (for notification)
 
 	// Error auto-dismiss state
@@ -98,6 +97,14 @@ type TransactionHistoryModel struct {
 
 	// stealth hides transaction amounts.
 	stealth bool
+
+	// explorerURL is the configured block explorer template: empty uses the
+	// default mempool.space URL and "off" disables explorer links.
+	explorerURL string
+
+	// statusMsg is a short transient header status.
+	statusMsg  string
+	statusTime time.Time
 }
 
 // TransactionsMsg carries fetched transactions
@@ -373,7 +380,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.highlightIntensity = 0.5 + 0.5*float64(m.pulseFrame%120)/120.0
 
 		if m.showCopied {
-			if time.Since(m.copiedTime) > 2*time.Second {
+			if m.expired(time.Now()) {
 				m.showCopied = false
 				m.exportedFile = ""
 			} else {
@@ -384,6 +391,14 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		if m.err != nil {
 			if time.Since(m.errorTime) > 3*time.Second {
 				m.err = nil
+			} else {
+				needsAnimation = true
+			}
+		}
+
+		if m.statusMsg != "" {
+			if time.Since(m.statusTime) > 3*time.Second {
+				m.statusMsg = ""
 			} else {
 				needsAnimation = true
 			}
@@ -486,8 +501,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					tx := m.filteredTransactions[absoluteIndex]
 					cmd, err := copyToClipboard(tx.TxID)
 					if err == nil || cmd != nil {
-						m.showCopied = true
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick(), cmd)
 					} else {
 						m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -508,7 +522,13 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				absoluteIndex := m.currentPage*m.itemsPerPage + m.selectedRow
 				if absoluteIndex >= 0 && absoluteIndex < len(m.filteredTransactions) {
 					tx := m.filteredTransactions[absoluteIndex]
-					_ = openTransactionInBrowser(walletNetwork(m.walletManager), tx.TxID)
+					if m.explorerURL == "off" {
+						m.statusMsg = explorerLinksOffStatus
+						m.statusTime = time.Now()
+						cmds = append(cmds, m.animateTick())
+					} else {
+						_ = openTransactionInBrowser(m.explorerURL, walletNetwork(m.walletManager), tx.TxID)
+					}
 				}
 			}
 
@@ -589,9 +609,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -618,9 +637,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -1367,7 +1385,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 	header := styles.ScreenHeaderStyle.Render("📜 Transaction History") + stealthBadge(m.stealth)
 
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		message := "✓ COPIED!"
 		if m.exportedFile != "" {
 			message = fmt.Sprintf("✓ EXPORTED: %s", m.exportedFile)
@@ -1387,9 +1405,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		if displayPage > totalPages {
 			displayPage = totalPages
 		}
-		pageInfo = lipgloss.NewStyle().
-			Foreground(styles.PastelPurple).
-			Bold(true).
+		pageInfo = styles.PageIndicatorStyle.
 			Render(fmt.Sprintf("Page %d/%d", displayPage, totalPages))
 	}
 
@@ -1418,10 +1434,15 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		leftHeader += " " + pageInfo
 	}
 
+	headerStatus := copyStatus
+	if m.statusMsg != "" && time.Since(m.statusTime) <= 3*time.Second {
+		headerStatus = styles.WarningText.Render(m.statusMsg)
+	}
+
 	headerLine := leftHeader
-	if copyStatus != "" {
-		// Keep copy status directly after title/page indicator.
-		headerLine = leftHeader + " " + copyStatus
+	if headerStatus != "" {
+		// Keep transient status directly after title/page indicator.
+		headerLine = leftHeader + " " + headerStatus
 	}
 
 	return headerLine + metaLine
@@ -1453,10 +1474,7 @@ func (m TransactionHistoryModel) View() string {
 
 	searchBox := ""
 	if m.searchMode {
-		searchBox = "\n" + lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(styles.PastelPink).
-			Padding(0, 1).
+		searchBox = "\n" + styles.SearchBoxStyle.
 			Render("🔍 Search: "+m.searchInput.View()) + "\n"
 	}
 
@@ -1755,8 +1773,16 @@ func formatConfirmations(txBlockHeight, chainHeight int64, confirmed bool) strin
 	}
 }
 
-func openTransactionInBrowser(network, txID string) error {
-	url := wallet.ExplorerTxURL(network, txID)
+const explorerLinksOffStatus = "Explorer links are off in config"
+
+func openTransactionInBrowser(explorerURL, network, txID string) error {
+	url, ok := wallet.ExplorerTxURLWith(explorerURL, network, txID)
+	if !ok {
+		if explorerURL == "off" {
+			return fmt.Errorf("%s", explorerLinksOffStatus)
+		}
+		return fmt.Errorf("invalid transaction ID")
+	}
 
 	var cmd *exec.Cmd
 	switch runtime.GOOS {

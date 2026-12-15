@@ -1113,29 +1113,29 @@ func flowNameSGR(kind TxFlowKind, selected bool) string {
 }
 
 func flowAmountSGR(item TxFlowItem, selected bool) string {
-	style := lipgloss.NewStyle().Foreground(styles.TextSecondary)
+	style := styles.TxFlowTextStyle
 	if selected {
-		style = lipgloss.NewStyle().Foreground(styles.TxFlowAccent).Bold(true)
+		style = styles.TxFlowSelectedStyle
 	}
 	if !item.ValueKnown {
-		style = lipgloss.NewStyle().Foreground(styles.TextMuted)
+		style = styles.TxFlowMutedStyle
 	}
 	return sgrPrefix(style)
 }
 
 func flowLabelStyle(kind TxFlowKind, selected bool) lipgloss.Style {
 	if selected {
-		return lipgloss.NewStyle().Foreground(styles.TxFlowAccent).Bold(true)
+		return styles.TxFlowSelectedStyle
 	}
 	switch kind {
 	case KindChange:
-		return lipgloss.NewStyle().Foreground(styles.TxFlowChange)
+		return styles.TxFlowChangeStyle
 	case KindFee:
-		return lipgloss.NewStyle().Foreground(styles.TxFlowFee)
+		return styles.TxFlowFeeStyle
 	case KindOpReturn:
-		return lipgloss.NewStyle().Foreground(styles.TextMuted)
+		return styles.TxFlowMutedStyle
 	default:
-		return lipgloss.NewStyle().Foreground(styles.TextSecondary)
+		return styles.TxFlowTextStyle
 	}
 }
 
@@ -1144,11 +1144,11 @@ func flowOwnershipStyle(kind TxFlowKind) lipgloss.Style {
 	case KindOwnInput, KindReceive:
 		return styles.SuccessText
 	case KindChange:
-		return lipgloss.NewStyle().Foreground(styles.TxFlowChange)
+		return styles.TxFlowChangeStyle
 	case KindFee:
-		return lipgloss.NewStyle().Foreground(styles.TxFlowFee).Bold(true)
+		return styles.TxFlowFeeBoldStyle
 	default:
-		return lipgloss.NewStyle().Foreground(styles.TextMuted)
+		return styles.TxFlowMutedStyle
 	}
 }
 
