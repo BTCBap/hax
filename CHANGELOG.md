@@ -15,6 +15,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - `explorer_url` config setting to use your own block explorer or turn explorer links off.
 - Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
+- BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
 - Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
@@ -22,6 +23,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
 
 ### Fixed
+- Koinly CSV export quotes labels properly, so commas, quotes and line breaks survive, and labels that look like spreadsheet formulas are neutralized; amounts are exact.
 - Cookie file reads clean the resolved path, the cookie read is annotated for gosec, and its home-expansion test runs hermetically on Windows.
 - Settings shows the correct coin type (0' on mainnet) in account derivation paths.
 
