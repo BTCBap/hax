@@ -243,3 +243,55 @@ func TestDashboard_WindowSizeMsg(t *testing.T) {
 		t.Errorf("expected height=50, got %d", updated.height)
 	}
 }
+
+func TestDashboard_RecentTransactionsCachedAndRefreshed(t *testing.T) {
+	txs := []api.Transaction{
+		{TxID: "b", Status: api.Status{Confirmed: true, BlockTime: 100}},
+		{TxID: "a", Status: api.Status{Confirmed: true, BlockTime: 100}},
+		{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 200}},
+		{TxID: "p", Status: api.Status{Confirmed: false}},
+		{TxID: "old", Status: api.Status{Confirmed: true, BlockTime: 50}},
+	}
+	var state wallet.WalletStateSnapshot
+	mock := NewMockWalletManager()
+	mock.GetStateFn = func() wallet.WalletStateSnapshot { return state }
+	state = wallet.WalletStateSnapshot{Status: wallet.SyncStatusSynced, Transactions: txs}
+
+	m := NewMainDashboardModel(mock, nil)
+	m.width, m.height = 120, 40
+	m.loading = false
+
+	if m.recentTxTotal != 5 {
+		t.Fatalf("recentTxTotal = %d, want 5", m.recentTxTotal)
+	}
+	wantOrder := []string{"p", "c", "b", "a"}
+	if len(m.recentTxs) != len(wantOrder) {
+		t.Fatalf("recentTxs len = %d, want %d", len(m.recentTxs), len(wantOrder))
+	}
+	for i, want := range wantOrder {
+		if m.recentTxs[i].TxID != want {
+			t.Fatalf("recentTxs[%d] = %q, want %q", i, m.recentTxs[i].TxID, want)
+		}
+	}
+
+	// Changing the backing state is picked up on ScreenActiveMsg (screen switch).
+	state = wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Transactions: []api.Transaction{{TxID: "fresh", Status: api.Status{Confirmed: false}}},
+	}
+	updated, _ := m.Update(ScreenActiveMsg{})
+	m = updated.(MainDashboardModel)
+	if m.recentTxTotal != 1 || len(m.recentTxs) != 1 || m.recentTxs[0].TxID != "fresh" {
+		t.Fatalf("after ScreenActiveMsg: total=%d txs=%v", m.recentTxTotal, m.recentTxs)
+	}
+
+	// StateChangedMsg also refreshes the cached list.
+	updated, _ = m.Update(StateChangedMsg{State: wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Transactions: []api.Transaction{{TxID: "z", Status: api.Status{Confirmed: true, BlockTime: 999}}},
+	}})
+	m = updated.(MainDashboardModel)
+	if m.recentTxTotal != 1 || len(m.recentTxs) != 1 || m.recentTxs[0].TxID != "z" {
+		t.Fatalf("after StateChangedMsg: total=%d txs=%v", m.recentTxTotal, m.recentTxs)
+	}
+}
