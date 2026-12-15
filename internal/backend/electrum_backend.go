@@ -1371,61 +1371,7 @@ func (b *ElectrumBackend) GetTransactionWithFee(txid string) (*api.Transaction, 
 
 // populateInputValues fetches previous transactions to get input values and calculates fee
 func (b *ElectrumBackend) populateInputValues(tx *api.Transaction) error {
-	if len(tx.Vin) == 0 {
-		return nil
-	}
-
-	// Skip coinbase transactions (no fee)
-	if tx.Vin[0].TxID == "0000000000000000000000000000000000000000000000000000000000000000" {
-		return nil
-	}
-
-	var totalInput api.Satoshi
-	var totalOutput api.Satoshi
-
-	// Cache previously fetched transactions to avoid duplicate fetches
-	txCache := make(map[string]*api.Transaction)
-
-	// Fetch input values from previous transactions
-	for i := range tx.Vin {
-		vin := &tx.Vin[i]
-
-		// Check cache first
-		prevTx, ok := txCache[vin.TxID]
-		if !ok {
-			// Fetch the previous transaction
-			var err error
-			prevTx, err = b.GetTransaction(vin.TxID)
-			if err != nil {
-				// Can't get previous tx, skip this input
-				continue
-			}
-			txCache[vin.TxID] = prevTx
-		}
-
-		// Get the output being spent
-		if int(vin.Vout) < len(prevTx.Vout) {
-			prevOut := &prevTx.Vout[vin.Vout]
-			// Set the Prevout on the input
-			vin.Prevout = &api.Vout{
-				ScriptpubkeyType:    prevOut.ScriptpubkeyType,
-				ScriptpubkeyAddress: prevOut.ScriptpubkeyAddress,
-				Value:               prevOut.Value,
-			}
-			totalInput += prevOut.Value
-		}
-	}
-
-	// Calculate total outputs
-	for _, vout := range tx.Vout {
-		totalOutput += vout.Value
-	}
-
-	// Fee = inputs - outputs
-	if totalInput > 0 {
-		tx.Fee = totalInput - totalOutput
-	}
-
+	populatePrevoutsAndFee(tx, b.GetTransaction, prevoutOptions{overwriteFee: true})
 	return nil
 }
 

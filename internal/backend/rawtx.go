@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/BTCBap/hax/internal/api"
+
 	"github.com/btcsuite/btcd/wire"
 )
 
@@ -43,4 +45,69 @@ func verifyBroadcastTxID(rawTxHex, reported string) (string, error) {
 		return "", fmt.Errorf("server reported transaction %s but the transaction id is %s", reported, got)
 	}
 	return got, nil
+}
+
+const coinbasePrevoutTxID = "0000000000000000000000000000000000000000000000000000000000000000"
+
+// prevoutOptions controls differences between how backends populate prevouts
+// and transaction fees.
+type prevoutOptions struct {
+	// skipExistingPrevout keeps an input's existing Prevout (and uses its
+	// value) instead of fetching and overwriting it.
+	skipExistingPrevout bool
+	// overwriteFee replaces tx.Fee whenever inputs were found, even if Fee
+	// was already set.
+	overwriteFee bool
+}
+
+// populatePrevoutsAndFee fetches previous transactions (cached per txid) to
+// fill in each input's Prevout and derive the fee from inputs minus outputs.
+func populatePrevoutsAndFee(tx *api.Transaction, fetch func(txid string) (*api.Transaction, error), opts prevoutOptions) {
+	if len(tx.Vin) == 0 {
+		return
+	}
+	// Skip coinbase
+	if tx.Vin[0].TxID == coinbasePrevoutTxID {
+		return
+	}
+
+	var totalInput api.Satoshi
+	var totalOutput api.Satoshi
+	txCache := make(map[string]*api.Transaction)
+
+	for i := range tx.Vin {
+		vin := &tx.Vin[i]
+		if opts.skipExistingPrevout && vin.Prevout != nil {
+			totalInput += vin.Prevout.Value
+			continue
+		}
+
+		prevTx, ok := txCache[vin.TxID]
+		if !ok {
+			var err error
+			prevTx, err = fetch(vin.TxID)
+			if err != nil {
+				continue
+			}
+			txCache[vin.TxID] = prevTx
+		}
+
+		if int(vin.Vout) < len(prevTx.Vout) {
+			prevOut := &prevTx.Vout[vin.Vout]
+			vin.Prevout = &api.Vout{
+				ScriptpubkeyType:    prevOut.ScriptpubkeyType,
+				ScriptpubkeyAddress: prevOut.ScriptpubkeyAddress,
+				Value:               prevOut.Value,
+			}
+			totalInput += prevOut.Value
+		}
+	}
+
+	for _, vout := range tx.Vout {
+		totalOutput += vout.Value
+	}
+
+	if totalInput > 0 && (opts.overwriteFee || tx.Fee == 0) {
+		tx.Fee = totalInput - totalOutput
+	}
 }
