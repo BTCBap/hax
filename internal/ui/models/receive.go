@@ -26,6 +26,7 @@ type ReceiveModel struct {
 	// navigation stops at the gap limit below it.
 	firstUnusedIndex uint32
 	addressBalance   api.Satoshi // Balance of current address
+	addressUsed      bool        // Current address was already used
 	generatingNew    bool
 	copyStatus
 	err error
@@ -156,6 +157,19 @@ func (m ReceiveModel) loadAddressByIndex(index uint32) tea.Cmd {
 	}
 }
 
+func (m ReceiveModel) isAddressUsed(address string, index uint32) bool {
+	if m.walletManager != nil {
+		for _, account := range m.walletManager.GetAccounts() {
+			for _, addr := range account.Addresses {
+				if addr.Address == address {
+					return addr.Used
+				}
+			}
+		}
+	}
+	return index < m.firstUnusedIndex
+}
+
 func (m ReceiveModel) verifyAddressOnDevice() tea.Cmd {
 	walletMgr := m.walletManager
 	addr := m.selectedAddress
@@ -212,6 +226,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.derivationPath = msg.Path
 			m.currentIndex = msg.Index
 			m.addressBalance = msg.Balance
+			m.addressUsed = m.isAddressUsed(msg.Address, msg.Index)
 			m.revealProgress = 0.0
 			m.glowIntensity = 0.0
 			cmds = append(cmds, m.animateTick())
@@ -382,7 +397,7 @@ func (m ReceiveModel) View() string {
 	}
 
 	// Single box with QR code and address together.
-	content := m.renderCombinedQRAndAddress()
+	content := m.renderCombinedQRAndAddress(width)
 
 	// In verification mode the panel replaces the QR card.
 	if m.verify.Active() {
@@ -401,7 +416,7 @@ func (m ReceiveModel) View() string {
 		errorLine
 }
 
-func (m ReceiveModel) renderCombinedQRAndAddress() string {
+func (m ReceiveModel) renderCombinedQRAndAddress(width int) string {
 	if m.selectedAddress == "" {
 		return ""
 	}
@@ -440,6 +455,14 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 	// Format address with the shared pastel layout.
 	coloredAddr := ui.FormatAddress(m.selectedAddress, 0)
 
+	// Keep one warning line reserved in every state so the card never shifts
+	// when moving between used and fresh addresses.
+	usageWarning := ""
+	if m.addressUsed {
+		warning := "⚠ Already used. Reusing it links your payments. Press → for a fresh one."
+		usageWarning = styles.WarningText.Render(truncateDisplay(warning, max(1, width-6)))
+	}
+
 	// Balance line
 	balanceLine := ""
 	if m.addressBalance > 0 {
@@ -457,6 +480,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 		"",
 		pathLine+statusBadge,
 		coloredAddr,
+		usageWarning,
 		balanceLine,
 	)
 
