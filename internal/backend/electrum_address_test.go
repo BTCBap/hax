@@ -2,6 +2,7 @@ package backend
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"net"
 	"reflect"
@@ -74,10 +75,7 @@ func testAddressTx(t *testing.T, value int64, script []byte) (txid, rawHex strin
 
 func testBlockHeaderHex(timestamp uint32) string {
 	header := make([]byte, 80)
-	header[68] = byte(timestamp)
-	header[69] = byte(timestamp >> 8)
-	header[70] = byte(timestamp >> 16)
-	header[71] = byte(timestamp >> 24)
+	binary.LittleEndian.PutUint32(header[68:72], timestamp)
 	return hex.EncodeToString(header)
 }
 
