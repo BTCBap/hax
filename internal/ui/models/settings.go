@@ -15,6 +15,25 @@ import (
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
+// activeAccountIndex is the account the other screens operate on: dashboard,
+// receive, send and history all pass 0 to the wallet manager.
+const activeAccountIndex uint32 = 0
+
+// settingsAccount returns the wallet's active account for Settings exports and
+// copies. It falls back to the first account when no account has
+// activeAccountIndex, and reports false when there are no accounts.
+func settingsAccount(accounts []wallet.AccountData) (wallet.AccountData, bool) {
+	if len(accounts) == 0 {
+		return wallet.AccountData{}, false
+	}
+	for _, account := range accounts {
+		if account.Index == activeAccountIndex {
+			return account, true
+		}
+	}
+	return accounts[0], true
+}
+
 type SettingsModel struct {
 	width         int
 	height        int
@@ -439,13 +458,13 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					if errors.Is(err, wallet.ErrUnsortedMultisigFormat) {
 						// multi() key order cannot be represented in a sortedmulti
 						// config, so export the descriptor instead.
-						accounts := m.walletManager.GetAccounts()
-						if len(accounts) == 0 {
+						account, ok := settingsAccount(m.walletManager.GetAccounts())
+						if !ok {
 							m.copyMessage = "Export failed: no accounts"
 							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
-						descriptor, descErr := m.walletManager.ExportDescriptor(accounts[0].Index)
+						descriptor, descErr := m.walletManager.ExportDescriptor(account.Index)
 						if descErr != nil {
 							m.copyMessage = "Export failed: " + descErr.Error()
 							m.trigger(time.Now())
@@ -635,9 +654,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					}
 				} else {
 					// For mnemonic-based wallets, derive xpub
-					accounts := m.walletManager.GetAccounts()
-					if len(accounts) > 0 {
-						xpub, _ = m.walletManager.GetExtendedPublicKey(accounts[0].Index)
+					if account, ok := settingsAccount(m.walletManager.GetAccounts()); ok {
+						xpub, _ = m.walletManager.GetExtendedPublicKey(account.Index)
 					}
 				}
 				if xpub != "" {
@@ -651,9 +669,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		case "d", "D":
 			// Open descriptor detail menu
-			accounts := m.walletManager.GetAccounts()
-			if len(accounts) > 0 {
-				descriptor, err := m.walletManager.ExportDescriptor(accounts[0].Index)
+			if account, ok := settingsAccount(m.walletManager.GetAccounts()); ok {
+				descriptor, err := m.walletManager.ExportDescriptor(account.Index)
 				if err == nil && descriptor != "" {
 					m.descriptorText = descriptor
 					// Generate UR-encoded descriptor for QR code
