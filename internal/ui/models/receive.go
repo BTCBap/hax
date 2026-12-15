@@ -27,9 +27,8 @@ type ReceiveModel struct {
 	firstUnusedIndex uint32
 	addressBalance   api.Satoshi // Balance of current address
 	generatingNew    bool
-	showCopied       bool
-	copiedTime       time.Time
-	err              error
+	copyStatus
+	err error
 
 	// Hardware wallet address verification
 	verify AddressVerifyView
@@ -49,6 +48,9 @@ type ReceiveModel struct {
 
 	// stealth hides the address balance.
 	stealth bool
+
+	// Cached QR rendering for selectedAddress.
+	qrCache *qrCodeCache
 }
 
 // AddressGeneratedMsg is sent when a new address is generated
@@ -82,6 +84,7 @@ func NewReceiveModel(walletManager WalletService) ReceiveModel {
 		glowSpring:     harmonica.NewSpring(harmonica.FPS(60), 3.0, 0.5),
 		revealProgress: 0.0,
 		glowIntensity:  0.0,
+		qrCache:        &qrCodeCache{},
 	}
 }
 
@@ -242,7 +245,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 		// Check if copy message should be hidden (after 2 seconds)
 		if m.showCopied {
-			if time.Since(m.copiedTime) > 2*time.Second {
+			if m.expired(time.Now()) {
 				m.showCopied = false
 			} else {
 				needsAnimation = true // Keep animating to hide the message
@@ -331,8 +334,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			if m.selectedAddress != "" {
 				cmd, err := copyToClipboard(m.selectedAddress)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, m.animateTick(), cmd)
 				} else {
 					m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -366,7 +368,7 @@ func (m ReceiveModel) View() string {
 
 	// Copy status - inline with header (pastel green, matching theme)
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ COPIED!")
 	}
 
@@ -405,7 +407,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 	}
 
 	// Generate QR code
-	qrCode, err := ui.GenerateQRCodeHalfBlocks(m.selectedAddress)
+	qrCode, err := m.qrCache.get(m.selectedAddress)
 	if err != nil {
 		return ""
 	}

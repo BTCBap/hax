@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// fakeElectrumRPCError is an Electrum JSON-RPC error response.
+type fakeElectrumRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
 // fakeElectrum is a minimal TCP Electrum server. Each accepted connection
 // answers server.version, server.ping, headers and scripthash subscribe.
 type fakeElectrum struct {
@@ -25,7 +31,15 @@ type fakeElectrum struct {
 
 	reqMu   sync.Mutex
 	counts  map[string]int
-	handler func(method string, params []interface{}) (interface{}, bool)
+	handler func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)
+}
+
+// setHandler installs a custom method handler. Returning handled=false falls
+// back to the built-in responses.
+func (f *fakeElectrum) setHandler(fn func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)) {
+	f.reqMu.Lock()
+	f.handler = fn
+	f.reqMu.Unlock()
 }
 
 func newFakeElectrum(t *testing.T) *fakeElectrum {
@@ -81,9 +95,10 @@ func (f *fakeElectrum) handle(c net.Conn) {
 		handler := f.handler
 		f.reqMu.Unlock()
 		var result interface{}
+		var rpcErr *fakeElectrumRPCError
 		handled := false
 		if handler != nil {
-			result, handled = handler(req.Method, req.Params)
+			result, rpcErr, handled = handler(req.Method, req.Params)
 		}
 		if !handled {
 			switch req.Method {
@@ -98,7 +113,12 @@ func (f *fakeElectrum) handle(c net.Conn) {
 				result = f.status.Load().(string)
 			}
 		}
-		out, _ := json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		var out []byte
+		if rpcErr != nil {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "error": rpcErr})
+		} else {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		}
 		_, _ = c.Write(append(out, '\n'))
 	}
 }
@@ -110,12 +130,6 @@ func (f *fakeElectrum) dropAll() {
 		_ = c.Close()
 	}
 	f.conns = nil
-}
-
-func (f *fakeElectrum) setHandler(h func(method string, params []interface{}) (interface{}, bool)) {
-	f.reqMu.Lock()
-	f.handler = h
-	f.reqMu.Unlock()
 }
 
 func (f *fakeElectrum) requestCounts() map[string]int {

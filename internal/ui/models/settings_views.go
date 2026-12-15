@@ -10,7 +10,6 @@ import (
 
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/config"
-	"github.com/BTCBap/hax/internal/ui"
 	"github.com/BTCBap/hax/internal/ui/styles"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -70,7 +69,7 @@ func (m SettingsModel) View() string {
 
 	// Copy status - inline with header (pastel green, matching theme)
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -492,7 +491,7 @@ func (m SettingsModel) viewDescriptorMenu() string {
 
 	// Copy status - inline with header
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -509,7 +508,7 @@ func (m SettingsModel) viewDescriptorMenu() string {
 		qrData = strings.ToUpper(m.descriptorUR)
 		qrLabel = styles.DimText.Render("  ur:crypto-output (Sparrow-compatible)") + "\n"
 	}
-	qrCode, err := ui.GenerateQRCodeHalfBlocks(qrData)
+	qrCode, err := m.descriptorQR.get(qrData)
 	if err == nil {
 		qrSection = styles.BoxStyle.
 			Width(styles.ClampWidth(78, m.width)+2).
@@ -669,7 +668,7 @@ func (m SettingsModel) viewMnemonic() string {
 
 	// Copy status
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = styles.CopyStatusStyle.Render("✓ " + m.copyMessage)
 	}
 
