@@ -14,8 +14,7 @@ import (
 // rows empty; padding them keeps the screen behind an overlay from showing
 // through the diagram.
 func flowBlock(v TxFlowView) string {
-	return lipgloss.NewStyle().
-		Width(v.effectiveWidth()).
+	return styles.FixedWidth(v.effectiveWidth()).
 		Height(v.effectiveHeight()).
 		Render(v.View())
 }

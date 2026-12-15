@@ -7,6 +7,12 @@ This is a lightweight project changelog, not a strict release ledger.
 ### Added
 - Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
 
+### Changed
+- Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
+
+### Fixed
+- Settings shows the correct coin type (0' on mainnet) in account derivation paths.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added

@@ -3,7 +3,6 @@ package models
 import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/BTCBap/hax/internal/ui/styles"
 )
@@ -12,8 +11,8 @@ import (
 // changed the defaults (colored prompt and cursor), so the styles are set
 // explicitly here to keep the rendered UI unchanged.
 func textInputStyles() textinput.Styles {
-	plain := lipgloss.NewStyle()
-	placeholder := lipgloss.NewStyle().Foreground(styles.Placeholder)
+	plain := styles.PlainStyle
+	placeholder := styles.PlaceholderStyle
 	state := textinput.StyleState{
 		Text:        plain,
 		Placeholder: placeholder,

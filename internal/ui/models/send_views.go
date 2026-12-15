@@ -908,7 +908,7 @@ func (m SendModel) viewComplete() string {
 
 	// Show "copied" indicator if transaction ID was just copied
 	copiedIndicator := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		if m.lastAction == "link" {
 			copiedIndicator = "\n" + styles.SuccessText.Render("✓ link copied")
 		} else {

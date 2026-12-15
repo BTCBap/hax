@@ -690,3 +690,32 @@ func TestReceive_VerifyModeOuterHintRow(t *testing.T) {
 		}
 	}
 }
+
+func TestReceive_ViewCachesQRPerAddress(t *testing.T) {
+	m, _ := newTestReceive(t)
+	m.selectedAddress = "tb1qfm7j2v3c4c6z0j9x2k8h5s4g7d3w9zq2f8a1c3e5"
+
+	first := m.View()
+	if m.qrCache == nil || !m.qrCache.ready || m.qrCache.data != m.selectedAddress {
+		t.Fatalf("QR cache not populated for address: %+v", m.qrCache)
+	}
+	cachedCode := m.qrCache.code
+	if cachedCode == "" {
+		t.Fatal("expected non-empty cached QR code")
+	}
+
+	// Re-rendering the same address reuses the cached string.
+	if second := m.View(); second != first || m.qrCache.code != cachedCode {
+		t.Fatal("repeated View changed cached QR output")
+	}
+
+	// Changing the address regenerates the cache.
+	m.selectedAddress = "tb1q_test_receive_addr"
+	_ = m.View()
+	if m.qrCache.data != m.selectedAddress {
+		t.Fatalf("cache key = %q, want %q", m.qrCache.data, m.selectedAddress)
+	}
+	if m.qrCache.code == cachedCode {
+		t.Fatal("expected QR code to change with address")
+	}
+}
