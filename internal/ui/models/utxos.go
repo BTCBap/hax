@@ -806,6 +806,23 @@ func (m UTXOsModel) tableBox(cols utxoColumns, displayUnit wallet.DisplayUnit) s
 	return styles.TableBorderStyle.Width(cols.total() + 4).Render(strings.Join(lines, "\n"))
 }
 
+// emptyStateBox renders the empty and no-match messages in the same frame
+// size as tableBox, so switching states never moves the footer.
+func (m UTXOsModel) emptyStateBox(cols utxoColumns, lines ...string) string {
+	innerWidth := cols.total() - 2
+	if innerWidth < 1 {
+		innerWidth = 1
+	}
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, innerWidth, "…")
+	}
+	return styles.InfoBoxStyle.
+		MarginBottom(0).
+		Width(cols.total() + 4).
+		Height(m.itemsPerPage + 4).
+		Render(strings.Join(lines, "\n"))
+}
+
 func (m UTXOsModel) View() string {
 	header := styles.ScreenHeaderStyle.Render("Unspent Transaction Outputs") + stealthBadge(m.stealth)
 
@@ -843,8 +860,17 @@ func (m UTXOsModel) View() string {
 	case m.err != nil:
 		content = styles.RenderErrorBox(fmt.Sprintf("Error: %v", m.err), m.width)
 	case len(m.utxos) == 0:
-		content = styles.InfoBoxStyle.Render("No UTXOs found\n\n" +
-			styles.DimText.Render("UTXOs will appear after receiving Bitcoin."))
+		content = m.emptyStateBox(cols,
+			"No coins yet. Your first receive will appear here.",
+			"",
+			dimKeyHint("Press ", "esc", ", then r to receive."))
+	case len(m.filteredUTXOs) == 0 && m.filterText != "":
+		innerWidth := cols.total() - 2
+		if innerWidth < 1 {
+			innerWidth = 1
+		}
+		content = m.emptyStateBox(cols,
+			quotedQueryText("No coins match ", m.filterText, innerWidth))
 	default:
 		content = m.tableBox(cols, displayUnit)
 	}

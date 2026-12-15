@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -95,6 +96,23 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
+		"history_empty": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			return m
+		},
+		"history_no_match": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			m.transactions = []api.Transaction{{
+				TxID:   "aabbccdd1234567890",
+				Vout:   []api.Vout{{ScriptpubkeyAddress: "tb1q_our_addr", Value: 45_000}},
+				Status: api.Status{Confirmed: true, BlockHeight: 100, BlockTime: 1_700_000_000},
+			}}
+			m.searchQuery = "no-such-transaction"
+			m.updateTableData()
+			return m
+		},
 		"history_explorer_off": func(w *MockWalletManager) screenModel {
 			m := NewTransactionHistoryModel(w)
 			m.explorerURL = "off"
@@ -149,7 +167,22 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.sortAndUpdateTable()
 			return m
 		},
+		"utxos_no_match": func(w *MockWalletManager) screenModel {
+			m := NewUTXOsModel(w, nil)
+			m.utxos = []api.UTXO{{
+				TxID: strings.Repeat("ab", 32), Vout: 0, Value: 1_000,
+				Status: api.Status{Confirmed: true},
+			}}
+			m.filterText = "no-such-coin"
+			m.sortAndUpdateTable()
+			return m
+		},
 		"fees": func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
+		"fees_empty": func(w *MockWalletManager) screenModel {
+			m := NewFeesModel(w, nil)
+			m.refreshing = false
+			return m
+		},
 		"fees_histogram": func(w *MockWalletManager) screenModel {
 			m := NewFeesModel(w, nil)
 			m.histogramLoaded = true
@@ -204,6 +237,21 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.showLabelImport = true
 			m.labelImportStage = labelImportStageResult
 			m.labelImportResult = "✓ Imported 42 labels"
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
+		"settings_labels_import_preview_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStagePreview
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
+		"settings_labels_import_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStageResult
+			m.labelImportResult = "No labels found in the file"
 			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
 			return m
 		},
