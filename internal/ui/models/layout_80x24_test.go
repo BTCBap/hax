@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
@@ -81,6 +82,12 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"utxos": func(w *MockWalletManager) screenModel { return NewUTXOsModel(w, nil) },
 		"fees":  func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
+		"fees_histogram": func(w *MockWalletManager) screenModel {
+			m := NewFeesModel(w, nil)
+			m.histogramLoaded = true
+			m.histogram = []backend.FeeHistogramBin{{FeeRate: 60, VSize: 2_000_000}}
+			return m
+		},
 		"utxos_stealth": func(*MockWalletManager) screenModel {
 			m := stealthUTXOs()
 			m.stealth = true
