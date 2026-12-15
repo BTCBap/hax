@@ -10,10 +10,9 @@ import (
 )
 
 type legacyInlineStyle struct {
-	name     string
-	sample   string
-	build    func() lipgloss.Style
-	wantDark map[bool]string
+	name   string
+	sample string
+	build  func() lipgloss.Style
 }
 
 func sha256Hex(s string) string {
