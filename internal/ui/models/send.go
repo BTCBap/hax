@@ -95,6 +95,12 @@ type SendModel struct {
 	step          SendStep
 	cursor        int
 
+	// explorerURL is the configured block explorer template: empty uses the
+	// default mempool.space URL and "off" disables explorer links.
+	explorerURL string
+	// explorerStatus is shown in place of the URL when links are disabled.
+	explorerStatus string
+
 	// Input fields
 	addressInput textinput.Model
 	amountInput  textinput.Model
@@ -975,6 +981,7 @@ func (m *SendModel) resetTransaction() {
 	// Reset UI state
 	m.showCopied = false
 	m.lastAction = ""
+	m.explorerStatus = ""
 	m.loading = false
 	m.cursor = 1
 	m.feeLevel = FeeLevelMedium

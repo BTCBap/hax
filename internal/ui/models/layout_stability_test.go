@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
@@ -903,5 +904,31 @@ func TestPSBTFileBrowserLayoutStable(t *testing.T) {
 			t.Fatalf("cursor %d: helper starts at x=%d, want %d", cursor, helper.col, wantHelperCol)
 		}
 		assertFits(t, view, 80)
+	}
+}
+
+func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
+	base := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off.explorerURL = "off"
+
+	baseView := base.View()
+	offView := off.View()
+	wantLines := requireLineCount(t, baseView)
+	if got := requireLineCount(t, offView); got != wantLines {
+		t.Fatalf("explorer off view has %d lines, want %d", got, wantLines)
+	}
+	if strings.Contains(stripANSI(offView), "mempool.space") {
+		t.Fatalf("explorer off view contains mempool.space:\n%s", stripANSI(offView))
+	}
+
+	updated, _ := off.Update(keyCode(tea.KeyEnter))
+	sent := *updated.(*SendModel)
+	statusView := sent.View()
+	if got := requireLineCount(t, statusView); got != wantLines {
+		t.Fatalf("explorer off status view has %d lines, want %d", got, wantLines)
+	}
+	if !strings.Contains(stripANSI(statusView), "Explorer links are off in config") {
+		t.Fatalf("explorer off status missing:\n%s", stripANSI(statusView))
 	}
 }

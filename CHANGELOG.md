@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- `explorer_url` config setting to use your own block explorer or turn explorer links off.
 - Send review shows a privacy check: linked addresses, address reuse, round amounts, mixed address types and unconfirmed coins.
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
 

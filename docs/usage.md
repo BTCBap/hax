@@ -47,6 +47,26 @@ All state lives in `~/.hax/`:
 | `~/.hax/config.json` | Backend selection, display unit, gap limit, recent servers |
 | `~/.hax/*_labels_bip329.jsonl`, `~/.hax/*_koinly.csv` | Exports (`0600`) |
 
+### Block explorer links
+
+By default, hax opens `mempool.space` for a transaction when you press `enter` in History or on the send complete screen. hax never fetches the explorer itself; it only hands the link to your browser.
+
+Set `explorer_url` in `~/.hax/config.json` to use a self-hosted mempool instance:
+
+```json
+{
+  "explorer_url": "https://mempool.example.com/tx/{txid}"
+}
+```
+
+The template must start with `https://` or `http://` and contain `{txid}`. Set it to `"off"` to disable explorer links:
+
+```json
+{
+  "explorer_url": "off"
+}
+```
+
 ## Debug logging
 
 Set `DEBUG=1` to write a debug log. Never share debug logs publicly without reviewing them first.
