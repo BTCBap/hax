@@ -116,6 +116,40 @@ func advanceToPSBTExport(m *SendModel) {
 	}
 }
 
+// newMultisigProgressSend sets up a 2-of-3 PSBT signing view whose mock
+// wallet reports the first "signed" cosigners as signed.
+func newMultisigProgressSend(t *testing.T, signed int) SendModel {
+	t.Helper()
+	statuses := []wallet.CosignerSigningStatus{
+		{Name: "Alice", Fingerprint: "c6f69ea5", HasSigned: signed >= 1, CanSign: true},
+		{Name: "Bob", Fingerprint: "1234abcd", HasSigned: signed >= 2, CanSign: true},
+		{Name: "Carol", Fingerprint: "deadbeef", HasSigned: signed >= 3, CanSign: false},
+	}
+	w := NewMockWalletManager()
+	w.IsMultisigFn = func() bool { return true }
+	w.CanSignMultisigLocallyFn = func() bool { return true }
+	w.GetMultisigConfigFn = func() *wallet.MultisigWalletConfig {
+		return &wallet.MultisigWalletConfig{
+			M: 2,
+			N: 3,
+			Cosigners: []wallet.MultisigCosignerConfig{
+				{Name: "Alice", Fingerprint: "c6f69ea5", IsMine: true},
+				{Name: "Bob", Fingerprint: "1234abcd", IsMine: true},
+				{Name: "Carol", Fingerprint: "deadbeef"},
+			},
+		}
+	}
+	w.GetCosignerSigningStatFn = func(*wallet.PSBTResult) []wallet.CosignerSigningStatus {
+		return statuses
+	}
+	m := NewSendModel(w, 50000, testUTXOs())
+	advanceToPSBTExport(&m)
+	m.psbtSigsAdded = signed
+	m.psbtSigsTotal = 2
+	m.width, m.height = 80, 24
+	return m
+}
+
 // advanceToComplete sets up model at complete step
 func advanceToComplete(m *SendModel) {
 	m.step = SendStepComplete
@@ -375,6 +409,103 @@ func TestFormatSatsCompact(t *testing.T) {
 		got := formatSatsCompact(tt.input)
 		if got != tt.expected {
 			t.Errorf("formatSatsCompact(%d) = %q, want %q", tt.input, got, tt.expected)
+		}
+	}
+}
+
+func TestFormatSatsGrouped(t *testing.T) {
+	tests := []struct {
+		input    api.Satoshi
+		expected string
+	}{
+		{0, "0"},
+		{999, "999"},
+		{1000, "1,000"},
+		{1234567, "1,234,567"},
+		{2100000000000000, "2,100,000,000,000,000"},
+	}
+
+	for _, tt := range tests {
+		if got := formatSatsGrouped(tt.input); got != tt.expected {
+			t.Errorf("formatSatsGrouped(%d) = %q, want %q", tt.input, got, tt.expected)
+		}
+	}
+}
+
+func TestParseSendAmount(t *testing.T) {
+	tests := []struct {
+		input   string
+		usesBTC bool
+		want    api.Satoshi
+		wantErr bool
+	}{
+		{"1234567", false, 1234567, false},
+		{"1,234,567", false, 1234567, false},
+		{"1_234_567", false, 1234567, false},
+		{"1 234 567", false, 1234567, false},
+		{"0", false, 0, true},
+		{"0.5", true, 50000000, false},
+		{"0.5_0", true, 50000000, false},
+		{"0,5", true, 0, true},
+		{"1,234", true, 0, true},
+	}
+
+	for _, tt := range tests {
+		got, err := parseSendAmount(tt.input, tt.usesBTC)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("parseSendAmount(%q, %v) error = %v, wantErr %v", tt.input, tt.usesBTC, err, tt.wantErr)
+			continue
+		}
+		if !tt.wantErr && got != tt.want {
+			t.Errorf("parseSendAmount(%q, %v) = %d, want %d", tt.input, tt.usesBTC, got, tt.want)
+		}
+	}
+}
+
+func TestSend_PasteSeparatedSatsAmount(t *testing.T) {
+	for _, input := range []string{"1,234", "1_234", "1 234"} {
+		t.Run(input, func(t *testing.T) {
+			m := newTestSend(t)
+			advanceToAmount(&m)
+			m.usesBTC = false
+			m.amountInput.Focus()
+
+			model, _ := m.Update(tea.PasteMsg{Content: input})
+			updated := asSendModel(t, model)
+			if updated.amountInput.Value() != input {
+				t.Fatalf("pasted value = %q, want %q", updated.amountInput.Value(), input)
+			}
+
+			model, _ = updated.Update(keyCode(tea.KeyEnter))
+			updated = asSendModel(t, model)
+			if updated.step != SendStepRecipientList || len(updated.recipients) != 1 {
+				t.Fatalf("expected recipient list with 1 recipient, got step=%d recipients=%d err=%v",
+					updated.step, len(updated.recipients), updated.err)
+			}
+			if updated.recipients[0].Amount != 1234 {
+				t.Fatalf("recipient amount = %d, want 1234", updated.recipients[0].Amount)
+			}
+		})
+	}
+}
+
+func TestFormatAmountEcho(t *testing.T) {
+	tests := []struct {
+		input   string
+		usesBTC bool
+		want    string
+	}{
+		{"", false, ""},
+		{"12x", false, ""},
+		{"1234567", false, "= 1,234,567 sats"},
+		{"1,234,567", false, "= 1,234,567 sats"},
+		{"0.001", true, "= 100,000 sats"},
+		{"1,234", true, ""},
+	}
+
+	for _, tt := range tests {
+		if got := formatAmountEcho(tt.input, tt.usesBTC); got != tt.want {
+			t.Errorf("formatAmountEcho(%q, %v) = %q, want %q", tt.input, tt.usesBTC, got, tt.want)
 		}
 	}
 }
@@ -3236,5 +3367,87 @@ func TestRenderHWITroubleshootingHints_WithHints(t *testing.T) {
 	}
 	if !strings.Contains(result, "Check USB connection") {
 		t.Error("expected first hint in output")
+	}
+}
+
+func TestSend_MultisigCosignerSigningProgress(t *testing.T) {
+	m := newMultisigProgressSend(t, 1)
+	updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	send, ok := updated.(SendModel)
+	if !ok {
+		t.Fatalf("expected SendModel after window resize, got %T", updated)
+	}
+	_, content, _ := send.buildPSBTExportScrollable()
+	full := stripANSI(content)
+
+	signedLines, unsignedLines, externalLines := 0, 0, 0
+	for _, line := range strings.Split(full, "\n") {
+		switch {
+		case strings.Contains(line, "✓ "):
+			signedLines++
+		case strings.Contains(line, "○ "):
+			unsignedLines++
+		case strings.Contains(line, "· "):
+			externalLines++
+		}
+	}
+	if signedLines != 1 {
+		t.Fatalf("expected 1 signed cosigner line, got %d:\n%s", signedLines, full)
+	}
+	if unsignedLines != 1 {
+		t.Fatalf("expected 1 pending cosigner line, got %d:\n%s", unsignedLines, full)
+	}
+	if externalLines != 1 {
+		t.Fatalf("expected 1 external cosigner line, got %d:\n%s", externalLines, full)
+	}
+	if !strings.Contains(full, "Cosigners:") {
+		t.Fatalf("missing cosigner header:\n%s", full)
+	}
+	if !strings.Contains(full, "✓ Alice [c6f69ea5] signed") {
+		t.Fatalf("missing signed cosigner line:\n%s", full)
+	}
+	if !strings.Contains(full, "○ Bob [1234abcd] can sign") {
+		t.Fatalf("missing pending cosigner line:\n%s", full)
+	}
+	if !strings.Contains(full, "· Carol [deadbeef] external") {
+		t.Fatalf("missing external cosigner line:\n%s", full)
+	}
+	if !strings.Contains(full, "Next: Bob needs to sign") {
+		t.Fatalf("missing next signer line:\n%s", full)
+	}
+
+	ready, _ := newMultisigProgressSend(t, 2).Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	readySend := ready.(SendModel)
+	_, readyContent, _ := readySend.buildPSBTExportScrollable()
+	readyView := stripANSI(readyContent)
+	if !strings.Contains(readyView, "Ready to broadcast") {
+		t.Fatalf("expected ready-to-broadcast line:\n%s", readyView)
+	}
+	if strings.Contains(readyView, "Next:") {
+		t.Fatalf("ready view should not show a next signer:\n%s", readyView)
+	}
+}
+
+func TestSend_MultisigCosignerFallback(t *testing.T) {
+	m := newMultisigProgressSend(t, 0)
+	wm, ok := m.walletManager.(*MockWalletManager)
+	if !ok {
+		t.Fatalf("expected MockWalletManager, got %T", m.walletManager)
+	}
+	wm.GetCosignerSigningStatFn = func(*wallet.PSBTResult) []wallet.CosignerSigningStatus {
+		return nil
+	}
+	_, content, _ := m.buildPSBTExportScrollable()
+	full := stripANSI(content)
+	for _, want := range []string{
+		"Cosigners:",
+		"Alice [c6f69ea5]",
+		"Bob [1234abcd]",
+		"Carol [deadbeef]",
+		"Next: Alice needs to sign",
+	} {
+		if !strings.Contains(full, want) {
+			t.Fatalf("missing %q in fallback cosigner rows:\n%s", want, full)
+		}
 	}
 }

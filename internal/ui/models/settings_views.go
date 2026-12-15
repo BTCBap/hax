@@ -69,7 +69,7 @@ func (m SettingsModel) View() string {
 
 	// Copy status - inline with header (pastel green, matching theme)
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -308,12 +308,18 @@ func (m SettingsModel) renderAccountSection(account wallet.AccountData, index in
 		}
 	}
 
+	isTestnet := walletNetwork(m.walletManager) != wallet.NetworkMainnet
+	coinType := 0
+	if isTestnet {
+		coinType = 1
+	}
+
 	var infoRows []string
 
 	if isMultisig {
 		// Multisig: show cosigner count and descriptor info
 		config := m.walletManager.GetMultisigConfig()
-		derivationPath := "BIP48 (m/48'/1'/0'/script')"
+		derivationPath := fmt.Sprintf("BIP48 (m/48'/%d'/0'/script')", coinType)
 		infoRows = []string{
 			m.renderInfoRow("Type", addressTypeDisplay),
 			m.renderInfoRow("Path", derivationPath),
@@ -340,24 +346,20 @@ func (m SettingsModel) renderAccountSection(account wallet.AccountData, index in
 		if account.CustomDerivationPath != "" {
 			derivationPath = account.CustomDerivationPath + " (custom)"
 		} else {
-			purpose := "44" // Default to BIP44
+			addrType := wallet.ParseAddressTypeString(account.AddressType)
 			switch account.AddressType {
-			case "legacy":
-				purpose = "44" // BIP44
-			case "segwit_nested":
-				purpose = "49" // BIP49
-			case "segwit_native":
-				purpose = "84" // BIP84
-			case "taproot":
-				purpose = "86" // BIP86
+			case "legacy", "segwit_nested", "segwit_native", "taproot":
+			default:
+				// Match deriveAddress, which falls back to legacy for unknown types.
+				addrType = wallet.AddressTypeLegacy
 			}
-			derivationPath = fmt.Sprintf("m/%s'/1'/%d'", purpose, account.Index)
+			derivationPath = wallet.ResolveAccountPath("", addrType, isTestnet, account.Index)
 		}
 
 		infoRows = []string{
 			m.renderInfoRow("Type", addressTypeDisplay),
 			m.renderInfoRow("Path", derivationPath) + "  " + styles.DimText.Render(fmt.Sprintf("(%d recv, %d change)", usedReceivingAddrs, usedChangeAddrs)),
-			styles.DimText.Render("xpub: ") + lipgloss.NewStyle().Foreground(styles.PastelOrange).Render(xpubDisplay),
+			styles.DimText.Render("xpub: ") + styles.AccentTextStyle.Render(xpubDisplay),
 		}
 	}
 
@@ -471,8 +473,7 @@ func (m SettingsModel) renderDescriptorBox() string {
 	boxWidth := descriptorBoxWidth(m.width)
 	inner := descriptorInnerWidth(boxWidth)
 	lines := wrapDescriptor(m.descriptorText, inner)
-	lineStyle := lipgloss.NewStyle().
-		Foreground(styles.PastelOrange).
+	lineStyle := styles.AccentTextStyle.
 		Width(inner).
 		AlignHorizontal(lipgloss.Center)
 	for i, line := range lines {
@@ -492,7 +493,7 @@ func (m SettingsModel) viewDescriptorMenu() string {
 
 	// Copy status - inline with header
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -599,9 +600,7 @@ func (m SettingsModel) centerBlock(block string) string {
 
 // viewMnemonicWarning shows security warning before revealing mnemonic
 func (m SettingsModel) viewMnemonicWarning() string {
-	warningStyle := lipgloss.NewStyle().
-		Foreground(styles.PastelPink).
-		Bold(true)
+	warningStyle := styles.DangerTextStyle
 
 	title := warningStyle.Render("⚠️  SECURITY WARNING ⚠️")
 
@@ -632,9 +631,7 @@ func (m SettingsModel) viewMnemonicWarning() string {
 
 	question := styles.HighlightText.Render("Do you want to reveal your seed phrase?")
 
-	options := lipgloss.NewStyle().
-		Foreground(styles.ElectricBlue).
-		Render("[Y] Yes, show my seed phrase    [N] No, go back")
+	options := styles.InfoTextStyle.Render("[Y] Yes, show my seed phrase    [N] No, go back")
 
 	return lipgloss.JoinVertical(lipgloss.Center,
 		"",
@@ -650,15 +647,9 @@ func (m SettingsModel) viewMnemonicWarning() string {
 
 // viewMnemonic displays the mnemonic seed phrase
 func (m SettingsModel) viewMnemonic() string {
-	title := lipgloss.NewStyle().
-		Foreground(styles.PastelPink).
-		Bold(true).
-		Render("🔐 Your Seed Phrase")
+	title := styles.DangerTextStyle.Render("🔐 Your Seed Phrase")
 
-	subtitle := lipgloss.NewStyle().
-		Foreground(styles.DimText.GetForeground()).
-		Italic(true).
-		Render("Write this down and store it securely. Never share it.")
+	subtitle := styles.DimItalicStyle.Render("Write this down and store it securely. Never share it.")
 
 	// Format mnemonic as numbered words
 	words := strings.Split(m.mnemonic, " ")
@@ -675,15 +666,11 @@ func (m SettingsModel) viewMnemonic() string {
 
 	mnemonicDisplay := strings.Join(rows, "\n")
 
-	mnemonicBox := lipgloss.NewStyle().
-		Border(lipgloss.DoubleBorder()).
-		BorderForeground(styles.BitcoinOrange).
-		Padding(1, 2).
-		Render(mnemonicDisplay)
+	mnemonicBox := styles.MnemonicBoxStyle.Render(mnemonicDisplay)
 
 	// Copy status
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = styles.CopyStatusStyle.Render("✓ " + m.copyMessage)
 	}
 

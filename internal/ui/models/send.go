@@ -95,6 +95,12 @@ type SendModel struct {
 	step          SendStep
 	cursor        int
 
+	// explorerURL is the configured block explorer template: empty uses the
+	// default mempool.space URL and "off" disables explorer links.
+	explorerURL string
+	// explorerStatus is shown in place of the URL when links are disabled.
+	explorerStatus string
+
 	// Input fields
 	addressInput textinput.Model
 	amountInput  textinput.Model
@@ -131,8 +137,7 @@ type SendModel struct {
 	utxoSelected []bool // Track which UTXOs are selected
 
 	// Status feedback state (for copy, sign, import, save actions)
-	showCopied bool
-	copiedTime time.Time
+	copyStatus
 	lastAction string // "copied", "signed", "imported", "saved"
 
 	// PSBT export state
@@ -146,6 +151,9 @@ type SendModel struct {
 	signConfirmed  bool                   // dangerous PSBT inspection acknowledged once
 	psbtImported   bool                   // PSBT arrived from outside hax's send flow
 	bump           *feeBumpState          // Set when speeding up a pending transaction
+
+	privacyFindings []wallet.PrivacyFinding // Review privacy check for this transaction
+	privacyChecked  bool                    // True when privacyFindings applies to this review
 
 	// Transaction visualizer overlay for the review and PSBT signing steps.
 	txFlow *TxFlowView
@@ -648,8 +656,8 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					break
 				}
 			}
-			m.setPSBTResult(msg.Result)
 			m.psbtImported = false
+			m.setPSBTResult(msg.Result)
 			if m.bump != nil {
 				m.recipients = m.bumpRecipients()
 			}
@@ -709,19 +717,17 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			// Successfully saved PSBT to file
 			m.psbtFilePath = msg.FilePath
 			m.psbtExportErr = nil
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "saved"
 		} else if msg.Operation == "import" {
 			// Successfully loaded PSBT from file
 			m.psbtFilePath = msg.FilePath
 			m.psbtBase64 = msg.Base64
-			m.setPSBTResult(msg.Result)
 			m.psbtImported = true
+			m.setPSBTResult(msg.Result)
 			m.psbtSigsAdded = msg.SigsAdded
 			m.psbtExportErr = nil
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "imported"
 
 			// Update fee from imported PSBT (calculated in ImportPSBTFromBase64)
@@ -785,8 +791,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				m.setPSBTResult(result)
 				// Update fee from PSBT (in case it wasn't set earlier)
 				m.estimatedFee = result.Fee
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "signed"
 				m.psbtExportErr = nil
 			}
@@ -802,7 +807,7 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case TickMsg:
 		// Handle "copied" animation timeout
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 			m.lastAction = ""
 		}
@@ -976,6 +981,7 @@ func (m *SendModel) resetTransaction() {
 	// Reset UI state
 	m.showCopied = false
 	m.lastAction = ""
+	m.explorerStatus = ""
 	m.loading = false
 	m.cursor = 1
 	m.feeLevel = FeeLevelMedium

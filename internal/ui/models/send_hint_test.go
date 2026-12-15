@@ -68,7 +68,7 @@ func sendHintCases() []sendHintCase {
 			},
 			primary:   "tab continue",
 			following: "↑/↓ navigate",
-			rest:      []string{"↑/↓ navigate", "space/enter toggle", "a all", "n none", "esc back"},
+			rest:      []string{"↑/↓ navigate", "space/enter toggle", "a all", "n none", "f freeze", "esc back"},
 		},
 		{
 			name: "fee",
@@ -118,8 +118,8 @@ func TestSendHintMorphTextAndSeparators(t *testing.T) {
 			// The coins step wraps its last hint at 70 columns.
 			wantNextLine := ""
 			if tc.name == "utxos" {
-				wantLine = strings.TrimSuffix(wantLine, " • esc back")
-				wantNextLine = "esc back"
+				wantLine = strings.TrimSuffix(wantLine, " • f freeze • esc back")
+				wantNextLine = "f freeze • esc back"
 			}
 			lines := strings.Split(plain, "\n")
 			got := strings.TrimRight(lines[primary.line], " ")

@@ -9,6 +9,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/config"
@@ -125,10 +126,11 @@ type UTXOsModel struct {
 	configManager *config.ConfigManager
 
 	// Data - using cached state only (no network calls)
-	utxos       []api.UTXO
-	loading     bool
-	err         error
-	chainHeight int64
+	utxos         []api.UTXO
+	filteredUTXOs []api.UTXO
+	loading       bool
+	err           error
+	chainHeight   int64
 
 	// Current page
 	page         []utxoDisplayRow
@@ -145,10 +147,14 @@ type UTXOsModel struct {
 	editTxID   string
 	labelInput textinput.Model
 
+	// Search filter state
+	filterMode  bool
+	filterInput textinput.Model
+	filterText  string
+
 	// Copy notification
-	showCopied bool
-	copiedTime time.Time
-	copyMsg    string
+	copyStatus
+	copyMsg string
 
 	// Screen visibility
 	isActive bool
@@ -168,12 +174,18 @@ func NewUTXOsModel(walletManager WalletService, configManager *config.ConfigMana
 	labelInput.CharLimit = 255
 	labelInput.SetWidth(60)
 
+	filterInput := newTextInput()
+	filterInput.Placeholder = "Search coins..."
+	filterInput.CharLimit = 100
+	filterInput.SetWidth(60)
+
 	return UTXOsModel{
 		walletManager: walletManager,
 		configManager: configManager,
 		loading:       false,
 		itemsPerPage:  12,
 		labelInput:    labelInput,
+		filterInput:   filterInput,
 		isActive:      true,
 		displayUnit:   loadDisplayUnit(configManager),
 	}
@@ -222,7 +234,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.sortAndUpdateTable()
 
 	case TickMsg:
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 		if m.showCopied {
@@ -245,6 +257,10 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		if m.editMode {
 			var cmd tea.Cmd
 			m.labelInput, cmd = m.labelInput.Update(msg)
+			cmds = append(cmds, cmd)
+		} else if m.filterMode {
+			var cmd tea.Cmd
+			m.filterInput, cmd = m.filterInput.Update(msg)
 			cmds = append(cmds, cmd)
 		}
 
@@ -275,22 +291,44 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		}
 
+		if m.filterMode {
+			switch msg.String() {
+			case "esc":
+				m.filterMode = false
+				m.filterInput.SetValue("")
+				m.setFilter("")
+				return m, nil
+			case "enter":
+				m.filterMode = false
+				m.setFilter(strings.TrimSpace(m.filterInput.Value()))
+				return m, nil
+			default:
+				var cmd tea.Cmd
+				m.filterInput, cmd = m.filterInput.Update(msg)
+				return m, cmd
+			}
+		}
+
 		switch msg.String() {
 		case "esc", "q":
 			m.isActive = false
 			return m, Navigate(StateMainDashboard)
 
+		case "/":
+			m.filterMode = true
+			m.filterInput.Focus()
+			return m, textinput.Blink
+
 		case "c":
 			// Copy selected UTXO outpoint (txid:vout)
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				utxo := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				utxo := m.filteredUTXOs[idx]
 				outpoint := fmt.Sprintf("%s:%d", utxo.TxID, utxo.Vout)
 				cmd, err := copyToClipboard(outpoint)
 				if err == nil || cmd != nil {
-					m.showCopied = true
 					m.copyMsg = "OUTPOINT COPIED!"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 						return TickMsg(t)
 					}))
@@ -300,8 +338,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "e":
 			// Enter label edit mode for selected UTXO
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				utxo := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				utxo := m.filteredUTXOs[idx]
 				m.editMode = true
 				m.editTxID = utxo.TxID
 				existingLabel := m.walletManager.GetTransactionLabel(utxo.TxID)
@@ -313,8 +351,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "f":
 			// Freeze or unfreeze the selected coin
 			idx := m.getAbsoluteIndex()
-			if idx >= 0 && idx < len(m.utxos) {
-				u := m.utxos[idx]
+			if idx >= 0 && idx < len(m.filteredUTXOs) {
+				u := m.filteredUTXOs[idx]
 				frozen := !m.walletManager.IsUTXOFrozen(u.TxID, u.Vout)
 				if err := m.walletManager.SetUTXOFrozen(u.TxID, u.Vout, frozen); err != nil {
 					m.err = fmt.Errorf("failed to freeze coin: %v", err)
@@ -324,8 +362,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				if frozen {
 					m.copyMsg = "COIN FROZEN"
 				}
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.sortAndUpdateTable()
 				cmds = append(cmds, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 					return TickMsg(t)
@@ -361,7 +398,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 		case "right", "l":
 			// Next page
-			maxPage := (len(m.utxos) - 1) / m.itemsPerPage
+			maxPage := (len(m.filteredUTXOs) - 1) / m.itemsPerPage
 			if m.currentPage < maxPage {
 				m.currentPage++
 				m.sortAndUpdateTable()
@@ -410,13 +447,26 @@ func (m *UTXOsModel) setSort(key utxoSortKey) {
 	m.sortAscending = false
 }
 
+// getAbsoluteIndex maps the cursor to an index into filteredUTXOs.
 func (m *UTXOsModel) getAbsoluteIndex() int {
 	return m.currentPage*m.itemsPerPage + m.selectedIdx
 }
 
-// CapturesTextInput reports whether the label editor owns the keyboard.
+// CapturesTextInput reports whether a text field (label or filter) owns the
+// keyboard.
 func (m UTXOsModel) CapturesTextInput() bool {
-	return m.editMode
+	return m.editMode || m.filterMode
+}
+
+// setFilter applies a search filter, resetting paging and selection when the
+// filter text changes.
+func (m *UTXOsModel) setFilter(text string) {
+	if m.filterText != text {
+		m.filterText = text
+		m.currentPage = 0
+		m.selectedIdx = 0
+	}
+	m.sortAndUpdateTable()
 }
 
 func (m *UTXOsModel) sortAndUpdateTable() {
@@ -469,29 +519,9 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 	})
 	m.utxos = sortedUTXOs
 
-	maxPage := 0
-	if len(m.utxos) > 0 {
-		maxPage = (len(m.utxos) - 1) / m.itemsPerPage
-	}
-	if m.currentPage > maxPage {
-		m.currentPage = maxPage
-	}
-	if m.currentPage < 0 {
-		m.currentPage = 0
-	}
-
-	startIdx := m.currentPage * m.itemsPerPage
-	endIdx := startIdx + m.itemsPerPage
-	if startIdx > len(m.utxos) {
-		startIdx = len(m.utxos)
-	}
-	if endIdx > len(m.utxos) {
-		endIdx = len(m.utxos)
-	}
-
 	changeAddresses := m.changeAddresses()
-	page := make([]utxoDisplayRow, 0, endIdx-startIdx)
-	for _, utxo := range m.utxos[startIdx:endIdx] {
+	allRows := make([]utxoDisplayRow, 0, len(m.utxos))
+	for _, utxo := range m.utxos {
 		row := utxoDisplayRow{
 			utxo:      utxo,
 			frozen:    m.walletManager.IsUTXOFrozen(utxo.TxID, utxo.Vout),
@@ -502,9 +532,46 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 		}
 		row.change = changeAddresses[strings.ToLower(row.address)]
 		row.label = sanitizeLine(m.walletManager.GetTransactionLabel(utxo.TxID))
-		page = append(page, row)
+		allRows = append(allRows, row)
 	}
-	m.page = page
+
+	filteredRows := allRows
+	if m.filterText != "" {
+		needle := strings.ToLower(m.filterText)
+		filteredRows = make([]utxoDisplayRow, 0, len(allRows))
+		for _, row := range allRows {
+			if strings.Contains(strings.ToLower(row.address), needle) ||
+				strings.Contains(strings.ToLower(row.label), needle) ||
+				strings.Contains(strings.ToLower(row.utxo.TxID), needle) {
+				filteredRows = append(filteredRows, row)
+			}
+		}
+	}
+	m.filteredUTXOs = make([]api.UTXO, len(filteredRows))
+	for i, row := range filteredRows {
+		m.filteredUTXOs[i] = row.utxo
+	}
+
+	maxPage := 0
+	if len(filteredRows) > 0 {
+		maxPage = (len(filteredRows) - 1) / m.itemsPerPage
+	}
+	if m.currentPage > maxPage {
+		m.currentPage = maxPage
+	}
+	if m.currentPage < 0 {
+		m.currentPage = 0
+	}
+
+	startIdx := m.currentPage * m.itemsPerPage
+	endIdx := startIdx + m.itemsPerPage
+	if startIdx > len(filteredRows) {
+		startIdx = len(filteredRows)
+	}
+	if endIdx > len(filteredRows) {
+		endIdx = len(filteredRows)
+	}
+	m.page = filteredRows[startIdx:endIdx]
 
 	if m.selectedIdx >= len(m.page) {
 		m.selectedIdx = len(m.page) - 1
@@ -558,7 +625,7 @@ func (m UTXOsModel) headerTitle(sortKey utxoSortKey, title string) string {
 }
 
 func (m UTXOsModel) renderHeader(cols utxoColumns) string {
-	headerStyle := lipgloss.NewStyle().Foreground(styles.BitcoinGold).Bold(true)
+	headerStyle := styles.SectionTitleStyle
 	cells := []string{
 		padCell("", cols.marker),
 		padLeftCell(m.headerTitle(utxoSortValue, "Value"), cols.value),
@@ -699,13 +766,23 @@ func (m UTXOsModel) summaryLine(displayUnit wallet.DisplayUnit) string {
 	mempoolStr := maskAmount(summaryAmount(mempool, displayUnit), m.stealth)
 	frozenStr := maskAmount(summaryAmount(frozen, displayUnit), m.stealth)
 
-	return strings.Join([]string{
+	segments := []string{
 		styles.DimText.Render(fmt.Sprintf("%d coins", len(m.utxos))),
 		styles.HighlightText.Render(totalStr),
 		styles.DimText.Render("mempool ") + styles.HighlightText.Render(mempoolStr),
 		styles.DimText.Render("frozen ") + styles.HighlightText.Render(frozenStr) +
 			styles.DimText.Render(fmt.Sprintf(" (%d)", frozenCount)),
-	}, " · ")
+	}
+	if m.filterText != "" && !m.filterMode {
+		segments = append(segments, styles.DimText.Render(
+			fmt.Sprintf("filter: %s (%d shown)", m.filterText, len(m.filteredUTXOs))))
+	}
+	line := strings.Join(segments, " · ")
+	maxWidth := m.width
+	if maxWidth <= 0 {
+		maxWidth = utxoContentWidth + 4
+	}
+	return ansi.Truncate(line, maxWidth, "…")
 }
 
 // summaryAmount formats an amount without its unit suffix for the trailing
@@ -734,7 +811,7 @@ func (m UTXOsModel) View() string {
 
 	// Copy status badge
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ "+m.copyMsg)
 	}
 
@@ -779,12 +856,20 @@ func (m UTXOsModel) View() string {
 	help := styles.RenderHelpWrapped(helpWidth,
 		styles.HK("↑/↓", "navigate"),
 		styles.HK("←/→", "page"),
+		styles.HK("/", "search"),
 		styles.HK("e", "edit label"),
 		styles.HK("c", "copy"),
 		styles.HK("f", "freeze"),
 		styles.HK("1/2", "sort"),
 		styles.HK("esc", "back"),
 	)
+	if m.filterMode {
+		lines := []string{"/ " + m.filterInput.View()}
+		for len(lines) < strings.Count(help, "\n")+1 {
+			lines = append(lines, "")
+		}
+		help = strings.Join(lines, "\n")
+	}
 
 	return strings.Join([]string{
 		header + copyStatus,

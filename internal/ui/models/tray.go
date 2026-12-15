@@ -155,10 +155,7 @@ func (t Tray) View() string {
 	inner = append(inner, rows...)
 	inner = append(inner, "", styles.DimText.Render(hint))
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.BitcoinOrange).
-		Padding(0, 1).
+	return styles.EditBoxStyle.
 		Width(t.width).
 		Render(strings.Join(inner, "\n"))
 }
