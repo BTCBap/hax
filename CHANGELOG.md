@@ -5,7 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
-- Press O to switch the connected Electrum server or add, edit and remove saved servers per network.
+- Connection setup lists recent servers only for the wallet's network, confirms before removing one, keeps the previous server on a failed switch, routes changed server keys to the dashboard re-trust prompt, and clears cached server data after a switch.
 - Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
 
 - Send's fee step shows which server the estimates came from and how old they are.
