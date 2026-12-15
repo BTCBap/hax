@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -26,6 +27,10 @@ const (
 	feesLabelGap   = 3
 	feesMaxBar     = 24
 	feesBarOffset  = 60 // leaves a 20-cell bar at 80 columns
+
+	feesHistogramMinHeight = 30
+	feesHistogramLines     = 7
+	feesHistogramSizeWidth = 11
 )
 
 // FeesMsg carries a fee estimate refresh result.
@@ -212,6 +217,9 @@ func (m FeesModel) View() string {
 	for _, row := range rows {
 		lines = append(lines, renderFeeRow(row.label, row.rate, row.eta, maxRate, barWidth))
 	}
+	if m.height >= feesHistogramMinHeight {
+		lines = append(lines, m.renderHistogram(width)...)
+	}
 	lines = append(lines,
 		"",
 		m.renderStatus(width),
@@ -273,6 +281,78 @@ func renderFeeRow(label string, rate float64, eta string, maxRate float64, barWi
 		rateCell +
 		strings.Repeat(" ", feesRowGap) +
 		styles.DimText.Render(padCell(etaCell, feesETAWidth))
+}
+
+var (
+	feesHistogramEdges  = []float64{50, 20, 10, 5, 2}
+	feesHistogramLabels = []string{">=50", "20-50", "10-20", "5-10", "2-5", "<2"}
+)
+
+// renderHistogram returns a fixed block of feesHistogramLines lines: a title
+// plus one row per fee-rate bucket. It renders even when data is loading or
+// unavailable so taller terminals do not shift below the estimates.
+func (m FeesModel) renderHistogram(width int) []string {
+	lines := []string{styles.BoldText.Render("Mempool by fee rate")}
+	switch {
+	case m.histogramErr != nil:
+		if errors.Is(m.histogramErr, backend.ErrHistogramUnsupported) {
+			lines = append(lines, styles.DimText.Render("Needs an Electrum server"))
+		} else {
+			lines = append(lines, styles.DimText.Render(
+				truncateRunes(sanitizeLine(m.histogramErr.Error()), width, "…")))
+		}
+	case !m.histogramLoaded:
+		for _, label := range feesHistogramLabels {
+			lines = append(lines, renderHistogramRow(label, 0, 0, width, true))
+		}
+	default:
+		buckets := backend.BucketFeeHistogram(m.histogram, feesHistogramEdges)
+		var maxBucket int64
+		for _, v := range buckets {
+			if v > maxBucket {
+				maxBucket = v
+			}
+		}
+		for i, label := range feesHistogramLabels {
+			lines = append(lines, renderHistogramRow(label, buckets[i], maxBucket, width, false))
+		}
+	}
+	for len(lines) < feesHistogramLines {
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+func renderHistogramRow(label string, vsize, maxVSize int64, width int, loading bool) string {
+	barWidth := feesBarWidth(width)
+	bar := renderHistogramBar(vsize, maxVSize, barWidth)
+	sizeCell := padLeftCell("…", feesHistogramSizeWidth)
+	if !loading {
+		sizeCell = fmt.Sprintf("%*.1f vMB", feesHistogramSizeWidth-len(" vMB"), float64(vsize)/1e6)
+	}
+
+	return styles.NormalText.Render(padCell(label, feesLabelWidth)) +
+		strings.Repeat(" ", feesLabelGap) +
+		styles.HighlightText.Render(bar) +
+		strings.Repeat(" ", feesRowGap) +
+		styles.DimText.Render(sizeCell)
+}
+
+func renderHistogramBar(vsize, maxVSize int64, width int) string {
+	if width < 1 {
+		width = 1
+	}
+	if vsize <= 0 || maxVSize <= 0 {
+		return strings.Repeat(" ", width)
+	}
+	cells := int(math.Round(float64(vsize) / float64(maxVSize) * float64(width)))
+	if cells < 1 {
+		cells = 1
+	}
+	if cells > width {
+		cells = width
+	}
+	return strings.Repeat("█", cells) + strings.Repeat(" ", width-cells)
 }
 
 func renderFeeBar(rate, maxRate float64, width int) string {
