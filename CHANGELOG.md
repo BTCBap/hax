@@ -12,6 +12,7 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ### Fixed
 - Cookie file reads clean the resolved path, the cookie read is annotated for gosec, and its home-expansion test runs hermetically on Windows.
+- Settings shows the correct coin type (0' on mainnet) in account derivation paths.
 
 ## [1.5.0] - 2026-10-31
 
