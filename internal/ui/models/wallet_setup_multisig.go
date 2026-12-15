@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -728,8 +729,9 @@ func descriptorNetworkMismatchError(descriptorNetwork, chosenNetwork string) err
 		chosenLabel = "Mainnet"
 		wantedLabel = "mainnet"
 	}
-	return fmt.Errorf("This descriptor is for %s, but you chose %s. Go back to change the network, or paste a %s descriptor.",
+	message := fmt.Sprintf("This descriptor is for %s, but you chose %s. Go back to change the network, or paste a %s descriptor",
 		descriptorLabel, chosenLabel, wantedLabel)
+	return errors.New(message)
 }
 
 func (m WalletSetupModel) handleMultisigImportDescriptor(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {

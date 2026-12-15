@@ -311,7 +311,7 @@ func (m WalletSetupModel) viewMultisigImportReview() string {
 		if shownCosigners > descriptorReviewVisibleCosigners {
 			shownCosigners = descriptorReviewVisibleCosigners - 1
 		}
-		for i := 0; i < shownCosigners && i < descriptorReviewVisibleCosigners; i++ {
+		for i := 0; i < shownCosigners && i < descriptorReviewVisibleCosigners && i+1 < len(details) && i < len(config.Cosigners); i++ {
 			details[i+1] = renderDescriptorReviewCosigner(i, config.Cosigners[i], lineWidth)
 		}
 		if len(config.Cosigners) > descriptorReviewVisibleCosigners {
@@ -367,7 +367,7 @@ func (m WalletSetupModel) viewMultisigImportReview() string {
 		if shown > maxWarnings {
 			shown = maxWarnings - 1
 		}
-		for i := 0; i < shown; i++ {
+		for i := 0; i < shown && i+1 < len(warningsSection) && i < len(m.descriptorWarnings); i++ {
 			text := strings.Join(strings.Fields(sanitizeLine(m.descriptorWarnings[i])), " ")
 			warningsSection[i+1] = styles.DimText.Render(truncateDisplay("  • "+text, lineWidth))
 		}
