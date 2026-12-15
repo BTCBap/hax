@@ -15,9 +15,9 @@ import (
 // scale benchmarks see wallet-owned inputs and outputs.
 func benchmarkAccounts(n int) []wallet.AccountData {
 	addrs := make([]wallet.AddressData, 0, n)
-	add := func(addr string, index int, change bool) {
+	add := func(addr string, index uint32, change bool) {
 		addrs = append(addrs, wallet.AddressData{
-			Index:   uint32(index),
+			Index:   index,
 			Address: addr,
 			Path:    fmt.Sprintf("m/84'/1'/0'/%d/%d", map[bool]int{false: 0, true: 1}[change], index),
 			Change:  change,
@@ -28,8 +28,10 @@ func benchmarkAccounts(n int) []wallet.AccountData {
 	add("our_addr_0", 2, false)
 	add("our_addr_1", 3, true)
 	add("our_addr_2", 4, false)
-	for i := len(addrs); i < n; i++ {
-		add(fmt.Sprintf("tb1q_addr_%05d", i), i, i%2 == 1)
+	idx := uint32(5)
+	for len(addrs) < n {
+		add(fmt.Sprintf("tb1q_addr_%05d", idx), idx, idx%2 == 1)
+		idx++
 	}
 	return []wallet.AccountData{{Index: 0, Name: "Default", Addresses: addrs}}
 }
