@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,44 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			a.verify.State = AddressVerifyMismatch
 			a.verify.DeviceAddress = verifyTestDevice
 			return a
+		},
+		"addresses_sign_input": func(w *MockWalletManager) screenModel {
+			a := signAddressesModel(w, 80, 24)
+			a.table.SetCursor(1)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			a.sign.input.SetValue(strings.Repeat("message ", 20))
+			return a
+		},
+		"addresses_sign_result": func(w *MockWalletManager) screenModel {
+			w.SignMessageFn = func(string, string) (string, error) {
+				return strings.Repeat("QUJD", 80), nil
+			}
+			a := signAddressesModel(w, 80, 24)
+			a.table.SetCursor(1)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			a.sign.input.SetValue("Hello World")
+			model, _ = a.Update(keyCode(tea.KeyEnter))
+			return model.(AddressesModel)
+		},
+		"addresses_sign_error": func(w *MockWalletManager) screenModel {
+			w.SignMessageFn = func(string, string) (string, error) {
+				return "", errors.New(strings.Repeat("Message signing needs a seed wallet and an unlocked key; ", 4))
+			}
+			a := signAddressesModel(w, 80, 24)
+			model, _ := a.Update(keyRunes("s"))
+			a = model.(AddressesModel)
+			model, _ = a.Update(keyCode(tea.KeyEnter))
+			return model.(AddressesModel)
+		},
+		"addresses_sign_notice": func(w *MockWalletManager) screenModel {
+			w.IsHardwareWalletFn = func() bool { return true }
+			w.IsWatchOnlyFn = func() bool { return true }
+			w.IsMultisigFn = func() bool { return false }
+			a := signAddressesModel(w, 80, 24)
+			model, _ := a.Update(keyRunes("s"))
+			return model.(AddressesModel)
 		},
 		"utxos": func(w *MockWalletManager) screenModel { return NewUTXOsModel(w, nil) },
 		"utxos_filter": func(w *MockWalletManager) screenModel {
