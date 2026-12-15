@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/btcutil/hdkeychain"
@@ -41,6 +42,43 @@ func ExplorerTxURL(network, txid string) string {
 		return "https://mempool.space/tx/" + txid
 	}
 	return "https://mempool.space/testnet4/tx/" + txid
+}
+
+// ValidExplorerURLTemplate reports whether template is an http(s) URL
+// containing the {txid} placeholder.
+func ValidExplorerURLTemplate(template string) bool {
+	return (strings.HasPrefix(template, "https://") || strings.HasPrefix(template, "http://")) &&
+		strings.Contains(template, "{txid}")
+}
+
+func validTxID(txid string) bool {
+	if len(txid) != 64 {
+		return false
+	}
+	for i := 0; i < len(txid); i++ {
+		c := txid[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// ExplorerTxURLWith resolves the configured explorer template for txid.
+// An empty or invalid template uses the default mempool.space URL, "off"
+// disables links, and any other template substitutes {txid}. The txid must be
+// 64 hex characters.
+func ExplorerTxURLWith(template, network, txid string) (string, bool) {
+	if template == "off" {
+		return "", false
+	}
+	if !validTxID(txid) {
+		return "", false
+	}
+	if template == "" || !ValidExplorerURLTemplate(template) {
+		return ExplorerTxURL(network, txid), true
+	}
+	return strings.ReplaceAll(template, "{txid}", txid), true
 }
 
 // ValidateAddressForNetwork decodes address strictly for network: it must

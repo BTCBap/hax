@@ -3,7 +3,6 @@ package models
 import (
 	"errors"
 	"fmt"
-	"image/color"
 	"strings"
 	"time"
 
@@ -346,13 +345,8 @@ func (m UnlockModel) View() string {
 
 	lockIcon := m.renderLockIcon()
 
-	glowColor := m.getGlowColor()
-	titleStyle := lipgloss.NewStyle().
-		Foreground(glowColor).
-		Bold(true)
-
 	header := lockIcon + "\n\n" +
-		titleStyle.Render("🔐 Unlock Wallet") + "\n" +
+		styles.HighlightText.Render("🔐 Unlock Wallet") + "\n" +
 		styles.SubtitleStyle.Render("Enter your password to access your Bitcoin wallet")
 	if m.notice != "" {
 		header += "\n\n" + styles.WarningText.Render(m.notice)
@@ -409,16 +403,7 @@ func (m UnlockModel) renderLockIcon() string {
 		lockArt = " ╔═══╗\n ║ ◉ ║\n ╚═══╝"
 	}
 
-	lockColor := styles.BitcoinOrange
-	if m.unlocking {
-		lockColor = m.getGlowColor()
-	}
-
-	lockStyle := lipgloss.NewStyle().
-		Foreground(lockColor).
-		Bold(true)
-
-	return lockStyle.Render(lockArt)
+	return styles.HighlightText.Render(lockArt)
 }
 
 func (m UnlockModel) renderWalletSelection() string {
@@ -466,7 +451,7 @@ func (m UnlockModel) renderPasswordEntry() string {
 	instruction := styles.NormalText.Render("Password:")
 
 	return walletInfo + "\n\n" +
-		lipgloss.NewStyle().Width(43).Render(instruction+"\n"+m.passwordInput.View())
+		styles.FixedWidth(43).Render(instruction+"\n"+m.passwordInput.View())
 }
 
 func (m UnlockModel) renderUnlocking() string {
@@ -507,17 +492,13 @@ func (m UnlockModel) renderHelp() string {
 	)
 	helpWidth := max(lipgloss.Width(normalHelp), lipgloss.Width(mismatchHelp))
 	if m.networkMismatch() {
-		return lipgloss.NewStyle().Width(helpWidth).Render(mismatchHelp)
+		return styles.FixedWidth(helpWidth).Render(mismatchHelp)
 	}
-	return lipgloss.NewStyle().Width(helpWidth).Render(normalHelp)
+	return styles.FixedWidth(helpWidth).Render(normalHelp)
 }
 
 // networkMismatch reports whether the last unlock failed because the
 // selected server serves a different network than the wallet.
 func (m UnlockModel) networkMismatch() bool {
 	return errors.Is(m.err, wallet.ErrNetworkMismatch)
-}
-
-func (m UnlockModel) getGlowColor() color.Color {
-	return styles.BitcoinOrange // Static orange, no animation
 }

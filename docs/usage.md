@@ -34,6 +34,8 @@ hax can use an Electrum server over TLS, with optional Tor SOCKS5, or your own B
 
 You choose the backend on first run and can change it in Settings.
 
+Bitcoin Core connections can use the node's cookie file instead of a username and password. Enter the path in the Cookie file field, or set `rpc.cookie_file` in `~/.hax/config.json`; it takes precedence over `rpc.username` and `rpc.password`. `~/` expands to your home directory. Common default locations are `~/.bitcoin/.cookie` for mainnet, `~/.bitcoin/testnet4/.cookie` for testnet4, and `~/Library/Application Support/Bitcoin/.cookie` on macOS. hax reads the cookie on connect and re-reads it if Core restarts and the credentials change.
+
 ## Configuration
 
 All state lives in `~/.hax/`:
@@ -44,6 +46,26 @@ All state lives in `~/.hax/`:
 | `~/.hax/known_servers.json` | Trusted Electrum server keys |
 | `~/.hax/config.json` | Backend selection, display unit, gap limit, recent servers |
 | `~/.hax/*_labels_bip329.jsonl`, `~/.hax/*_koinly.csv` | Exports (`0600`) |
+
+### Block explorer links
+
+By default, hax opens `mempool.space` for a transaction when you press `enter` in History or on the send complete screen. hax never fetches the explorer itself; it only hands the link to your browser.
+
+Set `explorer_url` in `~/.hax/config.json` to use a self-hosted mempool instance:
+
+```json
+{
+  "explorer_url": "https://mempool.example.com/tx/{txid}"
+}
+```
+
+The template must start with `https://` or `http://` and contain `{txid}`. Set it to `"off"` to disable explorer links:
+
+```json
+{
+  "explorer_url": "off"
+}
+```
 
 ## Debug logging
 

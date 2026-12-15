@@ -158,10 +158,30 @@ func selectForcedUTXOs(forced []UTXOWithPath, outputs []TxOutput, feeRate float6
 }
 
 // selectAutoUTXOs performs automatic UTXO selection.
+// It prefers confirmed coins: when the available set mixes confirmed and
+// unconfirmed UTXOs, selection first runs on confirmed coins only, and falls
+// back to the full set only when confirmed coins cannot cover the payment.
 // Tries Branch-and-Bound first (changeless); falls back to largest-first.
 func selectAutoUTXOs(available []UTXOWithPath, outputs []TxOutput, feeRate float64, inputType, outputType ScriptType, multisigM, multisigN int) ([]UTXOWithPath, api.Satoshi, error) {
 	if len(available) == 0 {
 		return nil, 0, fmt.Errorf("no UTXOs available")
+	}
+
+	confirmed := make([]UTXOWithPath, 0, len(available))
+	for _, utxo := range available {
+		if utxo.Status.Confirmed {
+			confirmed = append(confirmed, utxo)
+		}
+	}
+	if len(confirmed) > 0 && len(confirmed) < len(available) {
+		selected, totalInput, err := selectBnB(confirmed, outputs, feeRate, inputType, outputType, multisigM, multisigN)
+		if err == nil {
+			return selected, totalInput, nil
+		}
+		selected, totalInput, err = selectLargestFirst(confirmed, outputs, feeRate, inputType, outputType, multisigM, multisigN)
+		if err == nil {
+			return selected, totalInput, nil
+		}
 	}
 
 	selected, totalInput, err := selectBnB(available, outputs, feeRate, inputType, outputType, multisigM, multisigN)

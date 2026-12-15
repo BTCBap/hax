@@ -920,48 +920,38 @@ func (m *WalletManager) GetAddressBalance(address string) (api.Satoshi, error) {
 	return m.backend.GetAddressBalance(address)
 }
 
-// GetTransactions returns all transactions for an account
-func (m *WalletManager) GetTransactions(accountIndex uint32) ([]api.Transaction, error) {
-	if !m.unlocked {
-		return nil, fmt.Errorf("wallet is locked")
-	}
-
-	// Copy addresses while holding lock to avoid race with address derivation
+// accountAddressSnapshot copies an account's addresses under the data lock so
+// callers can work on them while addresses may be derived concurrently.
+func (m *WalletManager) accountAddressSnapshot(accountIndex uint32) ([]AddressData, error) {
 	m.dataMu.RLock()
+	defer m.dataMu.RUnlock()
 	if int(accountIndex) >= len(m.data.Accounts) {
-		m.dataMu.RUnlock()
 		return nil, fmt.Errorf("account not found")
 	}
 	account := &m.data.Accounts[accountIndex]
 	addresses := make([]AddressData, len(account.Addresses))
 	copy(addresses, account.Addresses)
-	m.dataMu.RUnlock()
+	return addresses, nil
+}
 
-	if len(addresses) == 0 {
-		return nil, nil
-	}
-
-	// Context with timeout to prevent hanging forever
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	// Bounded parallel fetch - limit concurrent requests to avoid overwhelming server
+// fetchInParallel runs fetch for every address with at most 10 concurrent
+// requests. It returns all collected items, the number of failed addresses,
+// and the first error encountered.
+func fetchInParallel[T any](ctx context.Context, addresses []string, fetch func(context.Context, string) ([]T, error)) ([]T, int, error) {
 	const maxConcurrent = 10
 	semaphore := make(chan struct{}, maxConcurrent)
-
 	type fetchResult struct {
-		txs []api.Transaction
-		err error
+		items []T
+		err   error
 	}
 	results := make(chan fetchResult, len(addresses))
 
 	var wg sync.WaitGroup
-	for _, addr := range addresses {
+	for _, address := range addresses {
 		wg.Add(1)
 		go func(address string) {
 			defer wg.Done()
 
-			// Check context before acquiring semaphore
 			select {
 			case <-ctx.Done():
 				results <- fetchResult{err: ctx.Err()}
@@ -970,43 +960,80 @@ func (m *WalletManager) GetTransactions(accountIndex uint32) ([]api.Transaction,
 			}
 			defer func() { <-semaphore }() // release
 
-			txs, err := m.backend.GetAddressTransactions(address)
+			items, err := fetch(ctx, address)
 			if err != nil {
-				results <- fetchResult{err: fmt.Errorf("fetch txs for %s: %w", address[:8], err)}
+				results <- fetchResult{err: err}
 				return
 			}
-			results <- fetchResult{txs: txs}
-		}(addr.Address)
+			results <- fetchResult{items: items}
+		}(address)
 	}
 
-	// Close channel when all goroutines complete
 	go func() {
 		wg.Wait()
 		close(results)
 	}()
 
-	// Collect results and deduplicate
-	allTxs := make([]api.Transaction, 0, len(addresses)*2)
-	seenTxs := make(map[string]bool)
-	var errs []error
-
-	for result := range results {
-		if result.err != nil {
-			errs = append(errs, result.err)
+	all := make([]T, 0, len(addresses))
+	failed := 0
+	var firstErr error
+	for r := range results {
+		if r.err != nil {
+			failed++
+			if firstErr == nil {
+				firstErr = r.err
+			}
 			continue
 		}
-		for _, tx := range result.txs {
-			if !seenTxs[tx.TxID] {
-				allTxs = append(allTxs, tx)
-				seenTxs[tx.TxID] = true
-			}
-		}
+		all = append(all, r.items...)
 	}
+	return all, failed, firstErr
+}
+
+// GetTransactions returns all transactions for an account
+func (m *WalletManager) GetTransactions(accountIndex uint32) ([]api.Transaction, error) {
+	if !m.unlocked {
+		return nil, fmt.Errorf("wallet is locked")
+	}
+
+	snapshot, err := m.accountAddressSnapshot(accountIndex)
+	if err != nil {
+		return nil, err
+	}
+	if len(snapshot) == 0 {
+		return nil, nil
+	}
+	addresses := make([]string, len(snapshot))
+	for i, addr := range snapshot {
+		addresses[i] = addr.Address
+	}
+
+	// Context with timeout to prevent hanging forever
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	fetched, failed, firstErr := fetchInParallel(ctx, addresses, func(_ context.Context, address string) ([]api.Transaction, error) {
+		txs, err := m.backend.GetAddressTransactions(address)
+		if err != nil {
+			return nil, fmt.Errorf("fetch txs for %s: %w", address[:8], err)
+		}
+		return txs, nil
+	})
 
 	// A partial list would make history silently shrink, so any failure
 	// fails the fetch and callers keep what they already have.
-	if len(errs) > 0 {
-		return nil, fmt.Errorf("fetching transactions failed for %d of %d addresses: %w", len(errs), len(addresses), errs[0])
+	if firstErr != nil {
+		return nil, fmt.Errorf("fetching transactions failed for %d of %d addresses: %w", failed, len(addresses), firstErr)
+	}
+
+	// Deduplicate
+	allTxs := make([]api.Transaction, 0, len(addresses)*2)
+	seenTxs := make(map[string]bool)
+	for _, tx := range fetched {
+		if !seenTxs[tx.TxID] {
+			allTxs = append(allTxs, tx)
+			seenTxs[tx.TxID] = true
+		}
 	}
 
 	return allTxs, nil
@@ -1036,20 +1063,16 @@ func (m *WalletManager) GetUTXOs(accountIndex uint32) ([]api.UTXO, error) {
 
 // fetchUTXOsFromNetwork fetches UTXOs directly from the backend
 func (m *WalletManager) fetchUTXOsFromNetwork(accountIndex uint32) ([]api.UTXO, error) {
-	// Copy addresses while holding lock to avoid race with address derivation
-	m.dataMu.RLock()
-	if int(accountIndex) >= len(m.data.Accounts) {
-		m.dataMu.RUnlock()
-		return nil, fmt.Errorf("account not found")
+	snapshot, err := m.accountAddressSnapshot(accountIndex)
+	if err != nil {
+		return nil, err
 	}
-	account := &m.data.Accounts[accountIndex]
 
-	// Collect addresses to check - from account.Addresses first
-	addressesToCheck := make(map[string]bool)
-	for _, addr := range account.Addresses {
+	// Collect addresses to check - from account addresses first
+	addressesToCheck := make(map[string]bool, len(snapshot))
+	for _, addr := range snapshot {
 		addressesToCheck[addr.Address] = true
 	}
-	m.dataMu.RUnlock()
 
 	// Also include addresses from cache (in case scan found more)
 	if m.cache != nil {
@@ -1063,55 +1086,16 @@ func (m *WalletManager) fetchUTXOsFromNetwork(accountIndex uint32) ([]api.UTXO, 
 	for addr := range addressesToCheck {
 		addresses = append(addresses, addr)
 	}
-
 	if len(addresses) == 0 {
 		return nil, nil
 	}
 
-	// Bounded parallel fetch - limit concurrent requests
-	const maxConcurrent = 10
-	semaphore := make(chan struct{}, maxConcurrent)
-	type utxoResult struct {
-		utxos []api.UTXO
-		err   error
-	}
-	results := make(chan utxoResult, len(addresses))
+	allUTXOs, failed, firstErr := fetchInParallel(context.Background(), addresses, func(_ context.Context, address string) ([]api.UTXO, error) {
+		return m.backend.GetAddressUTXOs(address)
+	})
 
-	var wg sync.WaitGroup
-	for _, addr := range addresses {
-		wg.Add(1)
-		go func(address string) {
-			defer wg.Done()
-			semaphore <- struct{}{}        // acquire
-			defer func() { <-semaphore }() // release
-
-			utxos, err := m.backend.GetAddressUTXOs(address)
-			results <- utxoResult{utxos: utxos, err: err}
-		}(addr)
-	}
-
-	// Close channel when all goroutines complete
-	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	// Collect results
 	// A partial UTXO set means a wrong balance, so any failed address
 	// fails the whole fetch and the previous data is kept.
-	allUTXOs := make([]api.UTXO, 0, len(addresses))
-	var firstErr error
-	failed := 0
-	for r := range results {
-		if r.err != nil {
-			failed++
-			if firstErr == nil {
-				firstErr = r.err
-			}
-			continue
-		}
-		allUTXOs = append(allUTXOs, r.utxos...)
-	}
 	if firstErr != nil {
 		return nil, fmt.Errorf("fetching UTXOs failed for %d of %d addresses: %w", failed, len(addresses), firstErr)
 	}

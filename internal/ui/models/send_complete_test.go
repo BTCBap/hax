@@ -11,7 +11,7 @@ import (
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
-const sentTestTxID = "b1769e4f6a2c8d0e3b5f7a9c1d2e4f6081a3b5c7d9e0f2a4b6c8d0e2f4a67685a2"
+const sentTestTxID = "b1769e4f6a2c8d0e3b5f7a9c1d2e4f6081a3b5c7d9e0f2a4b6c8d0e2f4a67685"
 
 func newSentTestModel(t *testing.T, network string, width int) SendModel {
 	t.Helper()
@@ -124,5 +124,32 @@ func TestTransactionSentCopyLink(t *testing.T) {
 	}
 	if time.Since(sent.copiedTime) > 2*time.Second {
 		t.Error("copy confirmation timestamp is stale")
+	}
+}
+
+func TestTransactionSentScreenExplorerOff(t *testing.T) {
+	base := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off := newSentTestModel(t, wallet.NetworkTestnet, 80)
+	off.explorerURL = "off"
+
+	basePlain := ansi.Strip(base.View())
+	offView := off.View()
+	offPlain := ansi.Strip(offView)
+
+	if got, want := strings.Count(offPlain, "\n"), strings.Count(basePlain, "\n"); got != want {
+		t.Fatalf("explorer off screen has %d newlines, want %d to match the default layout", got, want)
+	}
+	if strings.Contains(offView, "mempool.space") || strings.Contains(offPlain, "https://") {
+		t.Fatalf("explorer off screen still contains a URL:\n%s", offPlain)
+	}
+
+	updated, _ := off.Update(keyCode(tea.KeyEnter))
+	sent := *updated.(*SendModel)
+	after := ansi.Strip(sent.View())
+	if !strings.Contains(after, "Explorer links are off in config") {
+		t.Fatalf("open key did not show the explorer-off status:\n%s", after)
+	}
+	if got, want := strings.Count(after, "\n"), strings.Count(basePlain, "\n"); got != want {
+		t.Fatalf("after open key screen has %d newlines, want %d", got, want)
 	}
 }
