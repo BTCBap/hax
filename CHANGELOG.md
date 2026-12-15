@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Changed
+- Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
