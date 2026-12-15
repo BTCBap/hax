@@ -5,6 +5,8 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
+
 - Send's fee step shows which server the estimates came from and how old they are.
 
 - Addresses: s signs a message with the selected address (BIP322 simple, native SegWit and Taproot, seed wallets).

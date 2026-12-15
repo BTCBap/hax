@@ -14,6 +14,15 @@ func EncodePSBTAsUR(psbtBytes []byte) string {
 	return EncodeSinglePart("crypto-psbt", buf.data)
 }
 
+// EncodePSBTMultiPart returns an Encoder for raw PSBT bytes as crypto-psbt.
+// It emits a single-part UR when the CBOR payload fits in maxFragmentLen bytes
+// and multi-part fountain parts otherwise.
+func EncodePSBTMultiPart(psbtBytes []byte, maxFragmentLen int) (*Encoder, error) {
+	var buf cborBuf
+	buf.writeBytes(psbtBytes)
+	return EncodeMultiPart("crypto-psbt", buf.data, maxFragmentLen)
+}
+
 // DecodePSBTFromUR decodes a ur:crypto-psbt (or ur:psbt) string back to raw PSBT bytes.
 func DecodePSBTFromUR(urString string) ([]byte, error) {
 	urString = strings.TrimSpace(strings.ToLower(urString))
