@@ -25,7 +25,7 @@ type fakeElectrum struct {
 
 	reqMu   sync.Mutex
 	counts  map[string]int
-	handler func(method string, params []interface{}) (interface{}, bool)
+	handler func(method string, params []interface{}) (result interface{}, errObj map[string]interface{}, handled bool)
 }
 
 func newFakeElectrum(t *testing.T) *fakeElectrum {
@@ -81,9 +81,21 @@ func (f *fakeElectrum) handle(c net.Conn) {
 		handler := f.handler
 		f.reqMu.Unlock()
 		var result interface{}
+		var errObj map[string]interface{}
 		handled := false
 		if handler != nil {
-			result, handled = handler(req.Method, req.Params)
+			result, errObj, handled = handler(req.Method, req.Params)
+		}
+		if handled {
+			resp := map[string]interface{}{"jsonrpc": "2.0", "id": req.ID}
+			if errObj != nil {
+				resp["error"] = errObj
+			} else {
+				resp["result"] = result
+			}
+			out, _ := json.Marshal(resp)
+			_, _ = c.Write(append(out, '\n'))
+			continue
 		}
 		if !handled {
 			switch req.Method {
@@ -113,8 +125,20 @@ func (f *fakeElectrum) dropAll() {
 }
 
 func (f *fakeElectrum) setHandler(h func(method string, params []interface{}) (interface{}, bool)) {
+	if h == nil {
+		f.setResponder(nil)
+		return
+	}
+	f.setResponder(func(method string, params []interface{}) (interface{}, map[string]interface{}, bool) {
+		result, handled := h(method, params)
+		return result, nil, handled
+	})
+}
+
+// setResponder installs a handler consulted before the default replies.
+func (f *fakeElectrum) setResponder(fn func(method string, params []interface{}) (interface{}, map[string]interface{}, bool)) {
 	f.reqMu.Lock()
-	f.handler = h
+	f.handler = fn
 	f.reqMu.Unlock()
 }
 
