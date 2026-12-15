@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Coins can be frozen with f while choosing coins in Send.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
