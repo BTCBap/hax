@@ -525,38 +525,25 @@ type SingleSigDescriptorConfig struct {
 
 // ParseDescriptor parses any output descriptor (single-sig or multisig)
 func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
-	var warnings []string
-
 	// Trim whitespace
 	descriptor = strings.TrimSpace(descriptor)
 	if descriptor == "" {
 		return nil, fmt.Errorf("empty descriptor")
 	}
 
-	// Strip and validate checksum if present
-	if idx := strings.LastIndex(descriptor, "#"); idx != -1 {
-		providedChecksum := descriptor[idx+1:]
-		descriptorBody := descriptor[:idx]
+	ast, err := ParseDescriptorAST(descriptor)
+	if err != nil {
+		return nil, err
+	}
 
-		expectedChecksum := DescriptorChecksum(descriptorBody)
-		if providedChecksum == "" {
-			return nil, fmt.Errorf("descriptor checksum is empty; remove the trailing # or provide a valid checksum")
-		}
-		if expectedChecksum != providedChecksum {
-			// A wrong checksum means the descriptor was mistyped or
-			// tampered with, so continue would derive unintended
-			// addresses (H3-28).
-			return nil, fmt.Errorf("descriptor checksum mismatch: expected %s, got %s", expectedChecksum, providedChecksum)
-		}
-		descriptor = descriptorBody
-	} else {
+	var warnings []string
+	if ast.Checksum == "" {
 		warnings = append(warnings, "no checksum provided")
 	}
 
-	// Try to detect descriptor type
-	// Multisig patterns
-	if strings.Contains(descriptor, "sortedmulti(") || strings.Contains(descriptor, "multi(") {
-		config, msWarnings, err := parseMultisigDescriptor(descriptor)
+	switch ast.Top.(type) {
+	case *WSHMultiNode, *ShWSHMultiNode, *ShMultiNode:
+		config, msWarnings, err := multisigConfigFromAST(ast.Top)
 		if err != nil {
 			return nil, err
 		}
@@ -566,155 +553,113 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 			MultisigConfig: config,
 			Warnings:       warnings,
 		}, nil
+	case *PKHNode, *WPKHNode, *SHWPKHNode, *TRNode:
+		config, ssWarnings, err := singleSigConfigFromAST(ast.Top)
+		if err != nil {
+			return nil, err
+		}
+		warnings = append(warnings, ssWarnings...)
+		return &DescriptorParseResult{
+			IsMultisig:      false,
+			SingleSigConfig: config,
+			Warnings:        warnings,
+		}, nil
+	default:
+		return nil, fmt.Errorf("unrecognized descriptor format: expected wpkh(...), sh(wpkh(...)), tr(...), pkh(...), or multisig variant")
 	}
-
-	// Single-sig patterns: wpkh(...), sh(wpkh(...)), tr(...), pkh(...)
-	config, ssWarnings, err := parseSingleSigDescriptor(descriptor)
-	if err != nil {
-		return nil, err
-	}
-	warnings = append(warnings, ssWarnings...)
-	return &DescriptorParseResult{
-		IsMultisig:      false,
-		SingleSigConfig: config,
-		Warnings:        warnings,
-	}, nil
 }
 
 // parseSingleSigDescriptor parses single-sig descriptors
 func parseSingleSigDescriptor(descriptor string) (*SingleSigDescriptorConfig, []string, error) {
-	var warnings []string
+	ast, err := ParseDescriptorAST(strings.TrimSpace(descriptor))
+	if err != nil {
+		return nil, nil, err
+	}
+	return singleSigConfigFromAST(ast.Top)
+}
+
+func singleSigConfigFromAST(top Node) (*SingleSigDescriptorConfig, []string, error) {
+	var key Key
 	var addrType AddressType
-	var keyExpr string
-
-	// Detect type and extract key expression
-	switch {
-	case strings.HasPrefix(descriptor, "tr(") && strings.HasSuffix(descriptor, ")"):
-		// Taproot: tr([fp/path]xpub...)
-		addrType = AddressTypeTaproot
-		keyExpr = descriptor[3 : len(descriptor)-1]
-
-	case strings.HasPrefix(descriptor, "wpkh(") && strings.HasSuffix(descriptor, ")"):
-		// Native SegWit: wpkh([fp/path]xpub...)
-		addrType = AddressTypeSegWitNative
-		keyExpr = descriptor[5 : len(descriptor)-1]
-
-	case strings.HasPrefix(descriptor, "sh(wpkh(") && strings.HasSuffix(descriptor, "))"):
-		// Nested SegWit: sh(wpkh([fp/path]xpub...))
-		addrType = AddressTypeSegWitNested
-		keyExpr = descriptor[8 : len(descriptor)-2]
-
-	case strings.HasPrefix(descriptor, "pkh(") && strings.HasSuffix(descriptor, ")"):
-		// Legacy: pkh([fp/path]xpub...)
-		addrType = AddressTypeLegacy
-		keyExpr = descriptor[4 : len(descriptor)-1]
-
+	switch n := top.(type) {
+	case *PKHNode:
+		key, addrType = n.Key, AddressTypeLegacy
+	case *WPKHNode:
+		key, addrType = n.Key, AddressTypeSegWitNative
+	case *SHWPKHNode:
+		key, addrType = n.Key, AddressTypeSegWitNested
+	case *TRNode:
+		key, addrType = n.Key, AddressTypeTaproot
 	default:
 		return nil, nil, fmt.Errorf("unrecognized descriptor format: expected wpkh(...), sh(wpkh(...)), tr(...), pkh(...), or multisig variant")
 	}
+	if err := validateWatchOnlyKeyPath(key.Path); err != nil {
+		return nil, nil, err
+	}
 
-	// Strip derivation suffix like /<0;1>/* or /0/*
-	keyExpr = stripDerivationSuffix(keyExpr)
-
-	// Parse key expression: [fingerprint/path]xpub
-	var fingerprint, keyOrigin, xpub string
-
-	if strings.HasPrefix(keyExpr, "[") {
-		endBracket := strings.Index(keyExpr, "]")
-		if endBracket == -1 {
-			return nil, nil, fmt.Errorf("malformed key origin: missing closing bracket")
-		}
-		keyOrigin = keyExpr[1:endBracket]
-		xpub = keyExpr[endBracket+1:]
-
-		// Extract fingerprint (first component before /)
-		if slashIdx := strings.Index(keyOrigin, "/"); slashIdx != -1 {
-			fingerprint = keyOrigin[:slashIdx]
-		} else {
-			fingerprint = keyOrigin
-		}
+	var warnings []string
+	var fingerprint, keyOrigin string
+	if key.Origin != nil {
+		fingerprint = hex.EncodeToString(key.Origin.Fingerprint[:])
+		keyOrigin = formatKeyOriginForConfig(key.Origin)
 	} else {
-		// Bare xpub
-		xpub = keyExpr
 		warnings = append(warnings, "bare xpub without key origin - some features may not work")
 	}
-
-	// Validate xpub
-	if _, err := validateXpub(xpub); err != nil {
-		return nil, nil, fmt.Errorf("invalid xpub: %w", err)
-	}
-
 	return &SingleSigDescriptorConfig{
 		Fingerprint: fingerprint,
 		KeyOrigin:   keyOrigin,
-		Xpub:        xpub,
+		Xpub:        key.Extended,
 		AddressType: addrType,
 	}, warnings, nil
 }
 
-// validateXpub checks if an xpub string is valid
-func validateXpub(xpub string) (string, error) {
-	// Use the existing hdkeychain validation
-	_, err := hdkeychain.NewKeyFromString(xpub)
-	return xpub, err
-}
-
 // parseMultisigDescriptor parses multisig output descriptors
 func parseMultisigDescriptor(descriptor string) (*MultisigWalletConfig, []string, error) {
-	var warnings []string
-	var scriptType MultisigScriptType
-	var inner string
+	ast, err := ParseDescriptorAST(strings.TrimSpace(descriptor))
+	if err != nil {
+		return nil, nil, err
+	}
+	return multisigConfigFromAST(ast.Top)
+}
 
-	// Detect script type from wrapper
-	switch {
-	case strings.HasPrefix(descriptor, "wsh(sortedmulti(") && strings.HasSuffix(descriptor, "))"):
-		scriptType = MultisigNativeSegwit
-		inner = descriptor[len("wsh(sortedmulti(") : len(descriptor)-2]
-	case strings.HasPrefix(descriptor, "wsh(multi(") && strings.HasSuffix(descriptor, "))"):
-		scriptType = MultisigNativeSegwit
-		inner = descriptor[len("wsh(multi(") : len(descriptor)-2]
-	case strings.HasPrefix(descriptor, "sh(wsh(sortedmulti(") && strings.HasSuffix(descriptor, ")))"):
-		scriptType = MultisigNestedSegwit
-		inner = descriptor[len("sh(wsh(sortedmulti(") : len(descriptor)-3]
-	case strings.HasPrefix(descriptor, "sh(wsh(multi(") && strings.HasSuffix(descriptor, ")))"):
-		scriptType = MultisigNestedSegwit
-		inner = descriptor[len("sh(wsh(multi(") : len(descriptor)-3]
-	case strings.HasPrefix(descriptor, "sh(sortedmulti(") && strings.HasSuffix(descriptor, "))"):
-		scriptType = MultisigLegacy
-		inner = descriptor[len("sh(sortedmulti(") : len(descriptor)-2]
-	case strings.HasPrefix(descriptor, "sh(multi(") && strings.HasSuffix(descriptor, "))"):
-		scriptType = MultisigLegacy
-		inner = descriptor[len("sh(multi(") : len(descriptor)-2]
+func multisigConfigFromAST(top Node) (*MultisigWalletConfig, []string, error) {
+	var threshold int
+	var sorted bool
+	var keys []Key
+	var scriptType MultisigScriptType
+
+	switch n := top.(type) {
+	case *WSHMultiNode:
+		threshold, sorted, keys, scriptType = n.Threshold, n.Sorted, n.Keys, MultisigNativeSegwit
+	case *ShWSHMultiNode:
+		threshold, sorted, keys, scriptType = n.Threshold, n.Sorted, n.Keys, MultisigNestedSegwit
+	case *ShMultiNode:
+		threshold, sorted, keys, scriptType = n.Threshold, n.Sorted, n.Keys, MultisigLegacy
 	default:
 		return nil, nil, fmt.Errorf("unrecognized multisig descriptor format")
 	}
 
-	// Parse M value and keys: M,key1,key2,...
-	parts := splitDescriptorKeys(inner)
-	if len(parts) < 2 {
-		return nil, nil, fmt.Errorf("invalid multisig: expected at least M and one key")
-	}
-
-	var m int
-	if _, err := fmt.Sscanf(parts[0], "%d", &m); err != nil {
-		return nil, nil, fmt.Errorf("invalid M value '%s': %w", parts[0], err)
-	}
-	if m < 1 {
-		return nil, nil, fmt.Errorf("m must be at least 1, got %d", m)
-	}
-
-	keys := parts[1:]
 	n := len(keys)
-	if m > n {
-		return nil, nil, fmt.Errorf("m (%d) cannot be greater than n (%d)", m, n)
+	if threshold < 1 {
+		return nil, nil, fmt.Errorf("m must be at least 1, got %d", threshold)
+	}
+	if threshold > n {
+		return nil, nil, fmt.Errorf("m (%d) cannot be greater than n (%d)", threshold, n)
 	}
 	if n > 15 {
 		return nil, nil, fmt.Errorf("maximum 15 cosigners supported, got %d", n)
 	}
 
+	var warnings []string
 	cosigners := make([]MultisigCosignerConfig, 0, n)
-	for i, keyStr := range keys {
-		keyStr = stripDerivationSuffix(keyStr)
+	for i, key := range keys {
+		if err := validateWatchOnlyKeyPath(key.Path); err != nil {
+			return nil, nil, fmt.Errorf("cosigner %d: %w", i+1, err)
+		}
+		keyStr := key.Extended
+		if key.Origin != nil {
+			keyStr = "[" + formatKeyOriginForConfig(key.Origin) + "]" + key.Extended
+		}
 
 		result := ValidateCosignerInput(keyStr)
 		if result.Error != nil {
@@ -730,12 +675,64 @@ func parseMultisigDescriptor(descriptor string) (*MultisigWalletConfig, []string
 	}
 
 	return &MultisigWalletConfig{
-		M:          m,
+		M:          threshold,
 		N:          n,
 		ScriptType: int(scriptType),
-		Unsorted:   !strings.Contains(descriptor, "sortedmulti("),
+		Unsorted:   !sorted,
 		Cosigners:  cosigners,
 	}, warnings, nil
+}
+
+// formatKeyOriginForConfig formats a key origin using the h hardened marker
+// used by stored wallet configs and descriptor exports.
+func formatKeyOriginForConfig(origin *KeyOrigin) string {
+	if origin == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(hex.EncodeToString(origin.Fingerprint[:]))
+	for _, index := range origin.Path {
+		b.WriteByte('/')
+		b.WriteString(strconv.FormatUint(uint64(index&rawIndexMask), 10))
+		if index&hardenedIndexOffset != 0 {
+			b.WriteByte('h')
+		}
+	}
+	return b.String()
+}
+
+// validateWatchOnlyKeyPath accepts the account-level receive/change suffixes
+// produced by hax exports and common wallet descriptors: no suffix, /*,
+// /0/*, /1/*, /<0;1>/* (or the multipath step without a wildcard), and
+// rejects derivations that cannot be represented by the stored xpub config.
+func validateWatchOnlyKeyPath(path []PathStep) error {
+	steps := path
+	if len(steps) > 0 && steps[len(steps)-1].Kind == PathStepWildcard {
+		steps = steps[:len(steps)-1]
+	}
+	if len(steps) == 0 {
+		return nil
+	}
+	if len(steps) > 1 {
+		return fmt.Errorf("unsupported derivation path for import: expected an account-level path with optional /<0;1>/*")
+	}
+	step := steps[0]
+	switch step.Kind {
+	case PathStepFixed:
+		if len(path) == len(steps) {
+			return fmt.Errorf("unsupported fixed derivation index %s for import: missing wildcard", formatIndex(step.Index))
+		}
+		if step.Index != 0 && step.Index != 1 {
+			return fmt.Errorf("unsupported fixed derivation index %s for import", formatIndex(step.Index))
+		}
+	case PathStepMultipath:
+		if len(step.Alternatives) != 2 || step.Alternatives[0] != 0 || step.Alternatives[1] != 1 {
+			return fmt.Errorf("only the <0;1> multipath is supported for import")
+		}
+	default:
+		return fmt.Errorf("unsupported derivation path for import")
+	}
+	return nil
 }
 
 // ParseMultisigDescriptor is kept for backwards compatibility

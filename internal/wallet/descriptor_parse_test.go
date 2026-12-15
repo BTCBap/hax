@@ -312,6 +312,71 @@ func TestParseDescriptorAST_MultipathAllowsDifferentFixedSteps(t *testing.T) {
 	}
 }
 
+func TestParseDescriptor_MultipathAndHardenedEquivalence(t *testing.T) {
+	xpub := descriptorTestXpub(NetworkTestnet, 4)
+	xpub2 := descriptorTestXpub(NetworkTestnet, 5)
+
+	singleSig := []string{
+		fmt.Sprintf("wpkh([04120286/84h/1h/0h]%s/0/*)", xpub),
+		fmt.Sprintf("wpkh([04120286/84h/1h/0h]%s/<0;1>/*)", xpub),
+		fmt.Sprintf("wpkh([04120286/84'/1'/0']%s/<0;1>/*)", xpub),
+	}
+	var wantSingle *SingleSigDescriptorConfig
+	for i, input := range singleSig {
+		result, err := ParseDescriptor(input)
+		if err != nil {
+			t.Fatalf("ParseDescriptor(%q) error = %v", input, err)
+		}
+		if result.IsMultisig || result.SingleSigConfig == nil {
+			t.Fatalf("ParseDescriptor(%q) did not return single-sig config", input)
+		}
+		if i == 0 {
+			wantSingle = result.SingleSigConfig
+			continue
+		}
+		if !reflect.DeepEqual(result.SingleSigConfig, wantSingle) {
+			t.Fatalf("ParseDescriptor(%q) config = %+v, want %+v", input, result.SingleSigConfig, wantSingle)
+		}
+	}
+
+	multisig := []string{
+		fmt.Sprintf("wsh(sortedmulti(2,[73c5da0a/48h/1h/0h/2h]%s/0/*,[a1b2c3d4/48h/1h/0h/2h]%s/0/*))", xpub, xpub2),
+		fmt.Sprintf("wsh(sortedmulti(2,[73c5da0a/48h/1h/0h/2h]%s/<0;1>/*,[a1b2c3d4/48h/1h/0h/2h]%s/<0;1>/*))", xpub, xpub2),
+		fmt.Sprintf("wsh(sortedmulti(2,[73c5da0a/48'/1'/0'/2']%s/<0;1>/*,[a1b2c3d4/48'/1'/0'/2']%s/<0;1>/*))", xpub, xpub2),
+	}
+	var wantMulti *MultisigWalletConfig
+	for i, input := range multisig {
+		result, err := ParseDescriptor(input)
+		if err != nil {
+			t.Fatalf("ParseDescriptor(%q) error = %v", input, err)
+		}
+		if !result.IsMultisig || result.MultisigConfig == nil {
+			t.Fatalf("ParseDescriptor(%q) did not return multisig config", input)
+		}
+		if i == 0 {
+			wantMulti = result.MultisigConfig
+			continue
+		}
+		if !reflect.DeepEqual(result.MultisigConfig, wantMulti) {
+			t.Fatalf("ParseDescriptor(%q) config = %+v, want %+v", input, result.MultisigConfig, wantMulti)
+		}
+	}
+}
+
+func TestParseDescriptor_RejectsUnsupportedImportPaths(t *testing.T) {
+	xpub := descriptorTestXpub(NetworkTestnet, 4)
+	for _, input := range []string{
+		fmt.Sprintf("wpkh(%s/2/*)", xpub),
+		fmt.Sprintf("wpkh(%s/0/1)", xpub),
+		fmt.Sprintf("wpkh(%s/<0;1;2>/*)", xpub),
+		fmt.Sprintf("wsh(sortedmulti(2,%s/<0;1>/*,%s/<0;1>/*))", xpub, descriptorTestXpub(NetworkMainnet, 1)),
+	} {
+		if _, err := ParseDescriptor(input); err == nil {
+			t.Fatalf("ParseDescriptor(%q) expected error", input)
+		}
+	}
+}
+
 func FuzzParseDescriptor(f *testing.F) {
 	for _, tc := range descriptorValidCases() {
 		f.Add(tc.input)
