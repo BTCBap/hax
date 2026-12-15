@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -263,14 +264,14 @@ func neutralizeCSVField(s string) string {
 func formatBTCExact(sats api.Satoshi) string {
 	v := int64(sats)
 	sign := ""
-	var mag uint64
 	if v < 0 {
 		sign = "-"
-		mag = uint64(-(v + 1)) + 1
-	} else {
-		mag = uint64(v)
+		if v == math.MinInt64 {
+			return "-92233720368.54775808"
+		}
+		v = -v
 	}
-	return fmt.Sprintf("%s%d.%08d", sign, mag/100_000_000, mag%100_000_000)
+	return fmt.Sprintf("%s%d.%08d", sign, v/100_000_000, v%100_000_000)
 }
 
 // ExportKoinly exports transaction history in Koinly CSV format for tax reporting
