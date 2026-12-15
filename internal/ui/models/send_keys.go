@@ -772,8 +772,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.psbtSigsAdded = wallet.CountPSBTSigners(result.Packet)
 			m.estimatedFee = result.Fee
 			m.showURInput = false
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "imported"
 			return m, m.animateTick()
 		case "esc":
@@ -825,8 +824,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			if m.psbtBase64 != "" {
 				cmd, err := copyToClipboard(m.psbtBase64)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					m.lastAction = "copied"
 					return m, tea.Batch(m.animateTick(), cmd)
 				} else {
@@ -898,8 +896,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.refreshInspection()
 			// Count unique signers in PSBT (not per-input signatures)
 			m.psbtSigsAdded = wallet.CountPSBTSigners(m.psbtResult.Packet)
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "signed"
 			return m, m.animateTick()
 		case "b", "B":
@@ -979,8 +976,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			if m.rawHex != "" {
 				cmd, err := copyToClipboard(m.rawHex)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, tea.Batch(m.animateTick(), cmd)
 				} else {
 					m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -1031,8 +1027,7 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		if m.txID != "" {
 			cmd, err := copyToClipboard(m.txID)
 			if err == nil || cmd != nil {
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "copied"
 				return m, tea.Batch(m.animateTick(), cmd)
 			} else {
@@ -1047,8 +1042,7 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			url := wallet.ExplorerTxURL(walletNetwork(m.walletManager), m.txID)
 			cmd, err := copyToClipboard(url)
 			if err == nil || cmd != nil {
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "link"
 				return m, tea.Batch(m.animateTick(), cmd)
 			} else {

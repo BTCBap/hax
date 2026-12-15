@@ -68,9 +68,8 @@ type AddressesModel struct {
 	table table.Model
 
 	// Copy notification
-	showCopied bool
-	copiedTime time.Time
-	copyMsg    string
+	copyStatus
+	copyMsg string
 
 	// Screen visibility
 	isActive bool
@@ -198,7 +197,7 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.updateTable()
 
 	case TickMsg:
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 		if m.showCopied {
@@ -270,9 +269,8 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				addr := addrs[idx].Address
 				cmd, err := copyToClipboard(addr)
 				if err == nil || cmd != nil {
-					m.showCopied = true
 					m.copyMsg = "ADDRESS COPIED!"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 						return TickMsg(t)
 					}))
@@ -655,7 +653,7 @@ func (m AddressesModel) View() string {
 
 	// Copy status badge
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ "+m.copyMsg)
 	}
 

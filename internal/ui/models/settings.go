@@ -21,9 +21,8 @@ type SettingsModel struct {
 	scrollOffset  int // For scrollable views (main settings, cosigner list)
 	walletManager WalletService
 	configManager *config.ConfigManager
-	showCopied    bool
-	copiedTime    time.Time
-	copyMessage   string // Message to show (COPIED!, IMPORTED!, etc.)
+	copyStatus
+	copyMessage string // Message to show (COPIED!, IMPORTED!, etc.)
 
 	// Mnemonic viewing state
 	showMnemonicWarning bool   // Show security warning before revealing
@@ -222,7 +221,7 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 
 		// Check if copy message should be hidden (after 2 seconds)
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 
@@ -406,9 +405,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				if m.descriptorText != "" {
 					cmd, err := copyToClipboard(m.descriptorText)
 					if err == nil || cmd != nil {
-						m.showCopied = true
 						m.copyMessage = "DESCRIPTOR COPIED!"
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						return m, tea.Batch(m.animateTick(), cmd)
 					}
 				}
@@ -417,9 +415,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				// Export to file: multisig config JSON for multisig, raw descriptor for single-sig
 				homeDir, err := os.UserHomeDir()
 				if err != nil {
-					m.showCopied = true
 					m.copyMessage = "Failed to get home directory"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, m.animateTick()
 				}
 
@@ -431,54 +428,46 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						// config, so export the descriptor instead.
 						accounts := m.walletManager.GetAccounts()
 						if len(accounts) == 0 {
-							m.showCopied = true
 							m.copyMessage = "Export failed: no accounts"
-							m.copiedTime = time.Now()
+							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
 						descriptor, descErr := m.walletManager.ExportDescriptor(accounts[0].Index)
 						if descErr != nil {
-							m.showCopied = true
 							m.copyMessage = "Export failed: " + descErr.Error()
-							m.copiedTime = time.Now()
+							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
 						if descriptor == "" {
-							m.showCopied = true
 							m.copyMessage = "Export failed: no descriptor"
-							m.copiedTime = time.Now()
+							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
 						filename, err := writePrivateExport(filepath.Join(homeDir, ".hax"),
 							m.walletManager.GetWalletName()+"_descriptor.txt", []byte(descriptor))
 						if err != nil {
-							m.showCopied = true
 							m.copyMessage = "Failed to write file"
-							m.copiedTime = time.Now()
+							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
-						m.showCopied = true
 						m.copyMessage = "SAVED: " + filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						return m, m.animateTick()
 					}
 					if err != nil {
-						m.showCopied = true
 						m.copyMessage = "Export failed: " + err.Error()
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						return m, m.animateTick()
 					}
 					filename, err := writePrivateExport(filepath.Join(homeDir, ".hax"),
 						m.walletManager.GetWalletName()+"_multisig.json", data)
 					if err != nil {
-						m.showCopied = true
 						m.copyMessage = "Failed to write file"
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						return m, m.animateTick()
 					}
-					m.showCopied = true
 					m.copyMessage = "EXPORTED: " + filename
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, m.animateTick()
 				}
 
@@ -487,14 +476,12 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					filename, err := writePrivateExport(filepath.Join(homeDir, ".hax"),
 						m.walletManager.GetWalletName()+"_descriptor.txt", []byte(m.descriptorText))
 					if err != nil {
-						m.showCopied = true
 						m.copyMessage = "Failed to write file"
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						return m, m.animateTick()
 					}
-					m.showCopied = true
 					m.copyMessage = "EXPORTED: " + filename
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, m.animateTick()
 				}
 				return m, nil
@@ -601,9 +588,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				m.showSingleSigSeedInput = false
 				m.cosignerSeedInput.SetValue("")
 				m.singleSigImportError = ""
-				m.showCopied = true
 				m.copyMessage = "Seed imported! Full signing enabled"
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				return m, m.animateTick()
 			default:
 				var cmd tea.Cmd
@@ -644,9 +630,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				if xpub != "" {
 					cmd, err := copyToClipboard(xpub)
 					if err == nil || cmd != nil {
-						m.showCopied = true
 						m.copyMessage = "COPIED!"
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick(), cmd)
 					}
 				}
@@ -672,9 +657,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "m", "M":
 			// Check if wallet is watch-only (no mnemonic)
 			if m.walletManager.IsWatchOnly() {
-				m.showCopied = true
 				m.copyMessage = "Watch-only - no seed phrase"
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				return m, m.animateTick()
 			}
 			// Show mnemonic warning first (only for single-sig wallets with mnemonic)
@@ -726,40 +710,36 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					saveErr = err
 				}
 			}
-			m.showCopied = true
 			m.copyMessage = "UNIT: " + strings.ToUpper(string(m.displayUnit))
 			if saveErr != nil {
 				debugLog("[SETTINGS] saving display unit failed: %v", saveErr)
 				m.copyMessage = saveFailedMessage(saveErr)
 			}
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			cmds = append(cmds, m.animateTick())
 		case "w", "W":
 			// Export Coldcard multisig wallet config
 			if m.walletManager.IsMultisig() {
 				configData, err := m.walletManager.ExportColdcardMultisig()
 				if err != nil {
-					m.showCopied = true
 					if errors.Is(err, wallet.ErrUnsortedMultisigFormat) {
 						m.copyMessage = "Coldcard file needs sortedmulti; use descriptor export"
 					} else {
 						m.copyMessage = "Export failed: " + err.Error()
 					}
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, m.animateTick()
 				}
 				homedir, _ := os.UserHomeDir()
 				configPath, err := writePrivateExport(filepath.Join(homedir, ".hax"),
 					"coldcard-multisig.txt", []byte(configData))
 				if err != nil {
-					m.showCopied = true
 					m.copyMessage = "Save failed: " + err.Error()
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, m.animateTick()
 				}
-				m.showCopied = true
 				m.copyMessage = "SAVED: " + configPath
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				return m, m.animateTick()
 			}
 		case "g", "G":
@@ -783,13 +763,12 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					saveErr = err
 				}
 			}
-			m.showCopied = true
 			m.copyMessage = fmt.Sprintf("GAP LIMIT: %d", m.gapLimit)
 			if saveErr != nil {
 				debugLog("[SETTINGS] saving gap limit failed: %v", saveErr)
 				m.copyMessage = saveFailedMessage(saveErr)
 			}
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			cmds = append(cmds, m.animateTick())
 		case "up", "k", "down", "j", "pgup", "pgdown":
 			handleScrollKey(msg.String(), &m.scrollOffset, m.height)

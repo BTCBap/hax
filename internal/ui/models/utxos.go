@@ -146,9 +146,8 @@ type UTXOsModel struct {
 	labelInput textinput.Model
 
 	// Copy notification
-	showCopied bool
-	copiedTime time.Time
-	copyMsg    string
+	copyStatus
+	copyMsg string
 
 	// Screen visibility
 	isActive bool
@@ -222,7 +221,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.sortAndUpdateTable()
 
 	case TickMsg:
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 		if m.showCopied {
@@ -288,9 +287,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				outpoint := fmt.Sprintf("%s:%d", utxo.TxID, utxo.Vout)
 				cmd, err := copyToClipboard(outpoint)
 				if err == nil || cmd != nil {
-					m.showCopied = true
 					m.copyMsg = "OUTPOINT COPIED!"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 						return TickMsg(t)
 					}))
@@ -324,8 +322,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				if frozen {
 					m.copyMsg = "COIN FROZEN"
 				}
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.sortAndUpdateTable()
 				cmds = append(cmds, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 					return TickMsg(t)
@@ -734,7 +731,7 @@ func (m UTXOsModel) View() string {
 
 	// Copy status badge
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ "+m.copyMsg)
 	}
 
