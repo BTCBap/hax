@@ -69,6 +69,7 @@ type WalletService interface {
 	SyncAddressUsage(accountIndex uint32) error
 	GetNextUnusedReceiveIndex() uint32
 	IsAddressScanned() bool
+	SignMessage(address, message string) (string, error)
 
 	// Sync & balance
 	StartBackgroundSync()
