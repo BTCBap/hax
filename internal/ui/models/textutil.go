@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/BTCBap/hax/internal/ui/styles"
 )
@@ -72,4 +73,19 @@ func wrapWords(text string, width int) []string {
 func dimKeyHint(prefix, key, suffix string) string {
 	return styles.DimText.Render(prefix) + styles.HelpKeyStyle.Render(key) +
 		styles.DimText.Render(suffix)
+}
+
+// quotedQueryText builds a <prefix>"<query>" label that fits maxWidth cells,
+// truncating the sanitized query rather than the fixed wording.
+func quotedQueryText(prefix, query string, maxWidth int) string {
+	query = sanitizeLine(query)
+	text := prefix + `"` + query + `"`
+	if maxWidth <= 0 || lipgloss.Width(text) <= maxWidth {
+		return text
+	}
+	budget := maxWidth - lipgloss.Width(prefix) - 2
+	if budget < 1 {
+		return ansi.Truncate(text, maxWidth, "…")
+	}
+	return prefix + `"` + ansi.Truncate(query, budget, "…") + `"`
 }
