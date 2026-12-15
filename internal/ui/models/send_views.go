@@ -367,12 +367,14 @@ func (m SendModel) viewUTXOSelection() string {
 		styles.HK("space/enter", "toggle"),
 		styles.HK("a", "all"),
 		styles.HK("n", "none"),
+		styles.HK("f", "freeze"),
 		styles.HK("esc", "back"),
 	)
 	if m.sendAll {
 		help = renderSendHelpWrapped(m.width,
 			styles.HK("tab", "continue"), false,
 			styles.HK("↑/↓", "navigate"),
+			styles.HK("f", "freeze"),
 			styles.HK("esc", "back"),
 		)
 	}
