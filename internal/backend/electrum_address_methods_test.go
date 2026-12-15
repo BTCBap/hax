@@ -3,6 +3,8 @@ package backend
 import (
 	"bytes"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"net"
 	"reflect"
 	"strconv"
@@ -14,6 +16,23 @@ import (
 )
 
 const addressMethodsTestAddr = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"
+
+func assertMalformedJSONError(t *testing.T, err error, prefix, field string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("expected error starting with %q, got nil", prefix)
+	}
+	if !strings.HasPrefix(err.Error(), prefix) {
+		t.Fatalf("error = %q, want prefix %q", err, prefix)
+	}
+	var typeErr *json.UnmarshalTypeError
+	if !errors.As(err, &typeErr) {
+		t.Fatalf("error = %v, want wrapped *json.UnmarshalTypeError", err)
+	}
+	if !strings.HasSuffix(typeErr.Field, field) {
+		t.Fatalf("UnmarshalTypeError field = %q, want suffix %q", typeErr.Field, field)
+	}
+}
 
 func fakeBackendForNetwork(t *testing.T, f *fakeElectrum, network string) *ElectrumBackend {
 	t.Helper()
@@ -149,10 +168,7 @@ func TestElectrumGetAddressInfo_MalformedJSON(t *testing.T) {
 			return nil, nil, false
 		})
 		_, err := b.GetAddressInfo(addressMethodsTestAddr)
-		const want = "failed to parse history: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-		if err == nil || err.Error() != want {
-			t.Fatalf("GetAddressInfo error = %v, want %q", err, want)
-		}
+		assertMalformedJSONError(t, err, "failed to parse history: ", "tx_hash")
 	})
 }
 
@@ -353,10 +369,7 @@ func TestElectrumGetAddressUTXOs_MalformedJSON(t *testing.T) {
 	})
 
 	_, err := b.GetAddressUTXOs(addressMethodsTestAddr)
-	const want = "failed to parse UTXOs: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-	if err == nil || err.Error() != want {
-		t.Fatalf("GetAddressUTXOs error = %v, want %q", err, want)
-	}
+	assertMalformedJSONError(t, err, "failed to parse UTXOs: ", "tx_hash")
 }
 
 func TestElectrumGetAddressUTXOs_ServerError(t *testing.T) {
@@ -456,10 +469,7 @@ func TestElectrumGetAddressTransactions_MalformedJSON(t *testing.T) {
 	})
 
 	_, err := b.GetAddressTransactions(addressMethodsTestAddr)
-	const want = "failed to parse history: json: cannot unmarshal number into Go struct field .0.tx_hash of type string"
-	if err == nil || err.Error() != want {
-		t.Fatalf("GetAddressTransactions error = %v, want %q", err, want)
-	}
+	assertMalformedJSONError(t, err, "failed to parse history: ", "tx_hash")
 }
 
 func TestElectrumGetAddressTransactions_ServerError(t *testing.T) {
