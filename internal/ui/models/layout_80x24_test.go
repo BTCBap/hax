@@ -234,7 +234,7 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m := NewSettingsModel(w, nil)
 			m.showLabelImport = true
 			m.labelImportStage = labelImportStagePreview
-			m.labelImportPreview = bip329Preview{Tx: 2, Addr: 1, Output: 2, Frozen: 1}
+			m.labelImportPreview = bip329Preview{Tx: 2, Addr: 1, Output: 2, Input: 1, Frozen: 1}
 			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
 			return m
 		},

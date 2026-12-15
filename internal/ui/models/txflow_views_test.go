@@ -73,8 +73,11 @@ func txFlowTestMock() *MockWalletManager {
 	mock := NewMockWalletManager()
 	mock.GetAccountsFn = txFlowTestAccounts
 	mock.GetAddressLabelFn = func(addr string) string {
-		if addr == txFlowTestChange {
+		switch addr {
+		case txFlowTestChange:
 			return "change label"
+		case txFlowTestOurInput:
+			return "cold coin"
 		}
 		return ""
 	}
@@ -197,5 +200,42 @@ func TestTxFlowVisualizerKeys(t *testing.T) {
 	}
 	if !handleTxFlowKey(&v, "q") {
 		t.Fatal("q did not close the visualizer")
+	}
+}
+
+func TestHistory_VisualizerShowsSpentFromLabel(t *testing.T) {
+	m := newHistoryFlowModel(t, 80, 24)
+	opened := txFlowTestUpdate(t, m, txFlowTestKey("v")).(TransactionHistoryModel)
+	if plain := stripANSI(opened.View()); !strings.Contains(plain, "spent from cold coin") {
+		t.Fatalf("history visualizer does not attribute the input:\n%s", plain)
+	}
+
+	// Without an address label, the previous transaction's label attributes
+	// the coin.
+	mock := txFlowTestMock()
+	mock.GetAddressLabelFn = func(addr string) string {
+		if addr == txFlowTestChange {
+			return "change label"
+		}
+		return ""
+	}
+	prevTx := strings.Repeat("ee", 32)
+	mock.GetTransactionLabelFn = func(txid string) string {
+		if txid == prevTx {
+			return "payroll"
+		}
+		return ""
+	}
+	h := NewTransactionHistoryModel(mock)
+	h = txFlowTestUpdate(t, h, tea.WindowSizeMsg{Width: 80, Height: 24}).(TransactionHistoryModel)
+	h.loading = false
+	h.fadeIn = 1.0
+	h.isActive = true
+	h.blockHeight = 101
+	h.transactions = []api.Transaction{txFlowTestTransaction()}
+	h.updateTableData()
+	opened = txFlowTestUpdate(t, h, txFlowTestKey("v")).(TransactionHistoryModel)
+	if plain := stripANSI(opened.View()); !strings.Contains(plain, "spent from payroll") {
+		t.Fatalf("history visualizer does not show the previous transaction label:\n%s", plain)
 	}
 }

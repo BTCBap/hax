@@ -15,6 +15,8 @@ type ConnectionDiagnostics = wallet.ConnectionDiagnostics
 type WalletService interface {
 	// State
 	GetState() wallet.WalletStateSnapshot
+	// GetStateHeader returns state metadata without copying transactions or UTXOs.
+	GetStateHeader() wallet.WalletStateSnapshot
 	GetStatePtr() *wallet.WalletState
 	IsUnlocked() bool
 	GetWalletName() string
@@ -122,6 +124,7 @@ type WalletService interface {
 	SetTransactionLabel(txid, label string) error
 	GetAddressLabel(address string) string
 	SetAddressLabel(address, label string) error
+	GetSpentCoinLabel(txid string, vin uint32, prevTxID, prevAddr string) string
 	ExportLabelsBIP329() (string, error)
 	ImportLabelsBIP329(data string) (int, error)
 	ExportKoinly(transactions []api.Transaction) (string, error)

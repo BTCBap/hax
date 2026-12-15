@@ -944,3 +944,36 @@ func TestFlowDrawBandDashPeriod(t *testing.T) {
 		t.Fatalf("dash pattern = %q, want %q", got, want)
 	}
 }
+
+func TestTxFlow_SpentFromLabelInDetails(t *testing.T) {
+	tx := api.Transaction{
+		TxID: strings.Repeat("aa", 32),
+		Vin: []api.Vin{
+			{TxID: strings.Repeat("bb", 32), Vout: 0, Prevout: &api.Vout{
+				ScriptpubkeyAddress: "bc1qown", Value: 100_000}},
+			{TxID: strings.Repeat("cc", 32), Vout: 1, Prevout: &api.Vout{
+				ScriptpubkeyAddress: "bc1qown2", Value: 50_000}},
+		},
+	}
+	mine := map[string]bool{"bc1qown": true, "bc1qown2": true}
+	labels := map[string]string{"bc1qown": "cold coin"}
+	flow := TxFlowFromTransaction(tx,
+		func(addr string) bool { return mine[addr] },
+		nil,
+		func(addr string) string { return labels[addr] })
+	if flow.Inputs[0].SpentFrom != "cold coin" {
+		t.Fatalf("own input spent from = %q, want cold coin", flow.Inputs[0].SpentFrom)
+	}
+	if flow.Inputs[1].SpentFrom != "" {
+		t.Fatalf("unlabeled input spent from = %q, want empty", flow.Inputs[1].SpentFrom)
+	}
+
+	v := TxFlowView{Flow: flow, Width: 80, Height: 24, Side: FlowInput}
+	plain := ansi.Strip(v.View())
+	if !strings.Contains(plain, "spent from cold coin") {
+		t.Fatalf("details do not attribute the input:\n%s", plain)
+	}
+	if got := len(strings.Split(plain, "\n")); got != 24 {
+		t.Fatalf("view has %d lines, want 24", got)
+	}
+}
