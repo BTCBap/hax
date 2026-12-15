@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"sync"
 	"testing"
@@ -27,10 +28,11 @@ type cacheHistoryEntry struct {
 // transactions with 2 inputs each (one touching two addresses), and one
 // unconfirmed transaction.
 type cacheScenario struct {
-	addresses   []string
-	history     map[string][]cacheHistoryEntry // scripthash -> history
-	rawTxs      map[string]string              // txid -> raw hex
-	headerTimes map[int64]int64                // height -> timestamp
+	addresses    []string
+	scripthashes map[string]string              // address -> scripthash
+	history      map[string][]cacheHistoryEntry // scripthash -> history
+	rawTxs       map[string]string              // txid -> raw hex
+	headerTimes  map[int64]int64                // height -> timestamp
 
 	mu sync.Mutex
 }
@@ -108,9 +110,10 @@ func (s *cacheScenario) install(f *fakeElectrum) {
 func newCacheScenario(t *testing.T) *cacheScenario {
 	t.Helper()
 	s := &cacheScenario{
-		history:     make(map[string][]cacheHistoryEntry),
-		rawTxs:      make(map[string]string),
-		headerTimes: make(map[int64]int64),
+		scripthashes: make(map[string]string),
+		history:      make(map[string][]cacheHistoryEntry),
+		rawTxs:       make(map[string]string),
+		headerTimes:  make(map[int64]int64),
 	}
 	addrA, scriptA := testnetAddress(t, 0x11)
 	addrB, scriptB := testnetAddress(t, 0x22)
@@ -130,6 +133,9 @@ func newCacheScenario(t *testing.T) *cacheScenario {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.scripthashes[addrA] = shA
+	s.scripthashes[addrB] = shB
+	s.scripthashes[addrC] = shC
 
 	// Two funding transactions per wallet transition, sending 10000 and
 	// 20000 satoshis. Unique locktimes and values keep every txid distinct.
@@ -266,6 +272,25 @@ func TestElectrumSyncRequestCounts(t *testing.T) {
 	t.Logf("sweep2 counts: %v", counts2)
 	t.Logf("result signature: %s", scenarioSignature(t, s.addresses, results1))
 
+	wantCounts1 := map[string]int{
+		"blockchain.scripthash.get_history": 3,
+		"blockchain.transaction.get":        18,
+		"blockchain.block.header":           5,
+	}
+	wantCounts2 := map[string]int{
+		"blockchain.scripthash.get_history": 3,
+	}
+	if !reflect.DeepEqual(counts1, wantCounts1) {
+		t.Fatalf("sweep1 counts = %v; want %v", counts1, wantCounts1)
+	}
+	if !reflect.DeepEqual(counts2, wantCounts2) {
+		t.Fatalf("sweep2 counts = %v; want %v", counts2, wantCounts2)
+	}
+	const wantSignature = "cd99250a6be30b65e9eadbc8aacbd4bc6db629c799d9196c627aa0c11198c250"
+	if got := scenarioSignature(t, s.addresses, results1); got != wantSignature {
+		t.Fatalf("result signature = %s; want unchanged %s", got, wantSignature)
+	}
+
 	if !reflect.DeepEqual(results1, results2) {
 		t.Fatal("second sweep returned different transactions than the first")
 	}
@@ -296,5 +321,251 @@ func TestElectrumSyncRequestCounts(t *testing.T) {
 	unconfirmed := txsC[0]
 	if unconfirmed.Status.Confirmed || unconfirmed.Status.BlockHeight != 0 || unconfirmed.Fee != 3000 {
 		t.Fatalf("unconfirmed tx status/fee = %+v / %d", unconfirmed.Status, unconfirmed.Fee)
+	}
+}
+
+func TestElectrumCacheUnconfirmedStatusUpdates(t *testing.T) {
+	s := newCacheScenario(t)
+	f := newFakeElectrum(t)
+	f.tip.Store(100)
+	s.install(f)
+	b := f.backendForNetwork(t, "testnet")
+	if err := b.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SubscribeHeaders(); err != nil {
+		t.Fatal(err)
+	}
+
+	addrC := s.addresses[2]
+	shC := s.scripthashes[addrC]
+	s.mu.Lock()
+	u1 := s.history[shC][0].TxHash
+	s.mu.Unlock()
+
+	results1, _ := sweepAddresses(t, f, b, []string{addrC})
+	if tx := findTx(results1[addrC], u1); tx == nil || tx.Status.Confirmed {
+		t.Fatalf("first sweep tx = %+v; want unconfirmed", tx)
+	}
+
+	// The transaction confirms while the raw transaction bytes stay cached.
+	s.mu.Lock()
+	s.history[shC][0].Height = 90
+	s.mu.Unlock()
+
+	f.resetCounts()
+	txs, err := b.GetAddressTransactions(addrC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := f.requestCounts()
+	if counts["blockchain.scripthash.get_history"] != 1 || counts["blockchain.transaction.get"] != 0 ||
+		counts["blockchain.block.header"] != 1 {
+		t.Fatalf("counts after confirmation = %v", counts)
+	}
+	tx := findTx(txs, u1)
+	if tx == nil || !tx.Status.Confirmed || tx.Status.BlockHeight != 90 ||
+		tx.Status.BlockTime != 1700000000+90*600 {
+		t.Fatalf("confirmed status = %+v", tx)
+	}
+	if tx.Fee != 3000 || tx.Vin[0].Prevout == nil || tx.Vin[0].Prevout.Value != 10000 {
+		t.Fatalf("cached tx lost fee/prevout fields: %+v", tx)
+	}
+}
+
+func TestElectrumCacheRecentHeaderRefetched(t *testing.T) {
+	s := newCacheScenario(t)
+	f := newFakeElectrum(t)
+	f.tip.Store(100)
+	s.install(f)
+	b := f.backendForNetwork(t, "testnet")
+	if err := b.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SubscribeHeaders(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Keep only two confirmed transactions: height 94 is 6 below tip 100
+	// (settled), height 95 is within 6 of tip (reorg window).
+	addrA := s.addresses[0]
+	shA := s.scripthashes[addrA]
+	s.mu.Lock()
+	tx94 := s.history[shA][0].TxHash
+	tx95 := s.history[shA][1].TxHash
+	s.history[shA] = []cacheHistoryEntry{
+		{TxHash: tx94, Height: 94},
+		{TxHash: tx95, Height: 95},
+	}
+	s.history[s.scripthashes[s.addresses[1]]] = nil
+	s.history[s.scripthashes[s.addresses[2]]] = nil
+	old94 := int64(1700000000 + 94*600)
+	old95 := int64(1700000000 + 95*600)
+	s.headerTimes[94] = old94
+	s.headerTimes[95] = old95
+	s.mu.Unlock()
+
+	results1, counts1 := sweepAddresses(t, f, b, []string{addrA})
+	if counts1["blockchain.block.header"] != 2 {
+		t.Fatalf("first sweep header counts = %v; want 2", counts1)
+	}
+	if tx := findTx(results1[addrA], tx94); tx == nil || tx.Status.BlockTime != old94 {
+		t.Fatalf("first sweep settled tx = %+v", tx)
+	}
+	if tx := findTx(results1[addrA], tx95); tx == nil || tx.Status.BlockTime != old95 {
+		t.Fatalf("first sweep recent tx = %+v", tx)
+	}
+
+	// Change the server timestamps: only the recent header is fetched again.
+	new94 := old94 + 111
+	new95 := old95 + 222
+	s.mu.Lock()
+	s.headerTimes[94] = new94
+	s.headerTimes[95] = new95
+	s.mu.Unlock()
+
+	results2, counts2 := sweepAddresses(t, f, b, []string{addrA})
+	if counts2["blockchain.block.header"] != 1 || counts2["blockchain.transaction.get"] != 0 ||
+		counts2["blockchain.scripthash.get_history"] != 1 {
+		t.Fatalf("second sweep counts = %v; want history 1, block.header 1, transaction.get 0", counts2)
+	}
+	if tx := findTx(results2[addrA], tx94); tx == nil || tx.Status.BlockTime != old94 {
+		t.Fatalf("settled header was refetched or changed: %+v", tx)
+	}
+	if tx := findTx(results2[addrA], tx95); tx == nil || tx.Status.BlockTime != new95 {
+		t.Fatalf("recent header was not refreshed: %+v", tx)
+	}
+}
+
+func TestElectrumCacheUnknownTipDoesNotCacheHeaders(t *testing.T) {
+	s := newCacheScenario(t)
+	f := newFakeElectrum(t)
+	f.tip.Store(100)
+	s.install(f)
+	b := f.backendForNetwork(t, "testnet")
+	if err := b.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	// No SubscribeHeaders: the backend does not know the tip.
+	addrA := s.addresses[0]
+	results1, counts1 := sweepAddresses(t, f, b, []string{addrA})
+	results2, counts2 := sweepAddresses(t, f, b, []string{addrA})
+	if len(results1[addrA]) != 4 || len(results2[addrA]) != 4 {
+		t.Fatalf("history sizes = %d/%d; want 4/4", len(results1[addrA]), len(results2[addrA]))
+	}
+	if counts1["blockchain.block.header"] != 4 || counts2["blockchain.block.header"] != 4 {
+		t.Fatalf("header counts with unknown tip = %v / %v; want 4 / 4", counts1, counts2)
+	}
+	if counts2["blockchain.transaction.get"] != 0 {
+		t.Fatalf("second sweep transaction.get = %d; want 0", counts2["blockchain.transaction.get"])
+	}
+}
+
+func TestElectrumCacheReturnsCopies(t *testing.T) {
+	s := newCacheScenario(t)
+	f := newFakeElectrum(t)
+	f.tip.Store(100)
+	s.install(f)
+	b := f.backendForNetwork(t, "testnet")
+	if err := b.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.SubscribeHeaders(); err != nil {
+		t.Fatal(err)
+	}
+	addrA := s.addresses[0]
+	first, err := b.GetAddressTransactions(addrA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated, err := b.GetAddressTransactions(addrA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutated[0].Fee = 999999
+	mutated[0].Status.BlockHeight = 1
+	mutated[0].Vout[0].Value = 1
+	if mutated[0].Vin[0].Prevout != nil {
+		mutated[0].Vin[0].Prevout.Value = 1
+	}
+	third, err := b.GetAddressTransactions(addrA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, third) {
+		t.Fatal("mutating a returned transaction changed later results")
+	}
+}
+
+func TestElectrumCacheBound(t *testing.T) {
+	b := &ElectrumBackend{}
+	for i := 0; i < maxTxCacheEntries+100; i++ {
+		b.storeTxHex(fmt.Sprintf("%064x", i), "00")
+	}
+	b.cacheMu.Lock()
+	txEntries := len(b.txHexCache)
+	b.cacheMu.Unlock()
+	if txEntries > maxTxCacheEntries {
+		t.Fatalf("tx cache entries = %d; cap %d", txEntries, maxTxCacheEntries)
+	}
+
+	b.subMu.Lock()
+	b.lastTip = int64(maxHeaderCacheEntries + 1000)
+	b.subMu.Unlock()
+	for i := 1; i <= maxHeaderCacheEntries+100; i++ {
+		b.storeHeaderTime(int64(i), 1700000000+int64(i))
+	}
+	b.cacheMu.Lock()
+	headerEntries := len(b.headerTimeCache)
+	b.cacheMu.Unlock()
+	if headerEntries > maxHeaderCacheEntries {
+		t.Fatalf("header cache entries = %d; cap %d", headerEntries, maxHeaderCacheEntries)
+	}
+}
+
+func TestElectrumCacheIsolatedPerBackend(t *testing.T) {
+	s1 := newCacheScenario(t)
+	f1 := newFakeElectrum(t)
+	f1.tip.Store(100)
+	s1.install(f1)
+	b1 := f1.backendForNetwork(t, "testnet")
+	if err := b1.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b1.SubscribeHeaders(); err != nil {
+		t.Fatal(err)
+	}
+	addrA := s1.addresses[0]
+	addrB := s1.addresses[1]
+	results1, err := b1.GetAddressTransactions(addrA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedID := results1[3].TxID
+
+	s2 := newCacheScenario(t)
+	f2 := newFakeElectrum(t)
+	f2.tip.Store(100)
+	s2.headerTimes[84] = 1700000123
+	s2.install(f2)
+	b2 := f2.backendForNetwork(t, "testnet")
+	if err := b2.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b2.SubscribeHeaders(); err != nil {
+		t.Fatal(err)
+	}
+	f2.resetCounts()
+	results2, err := b2.GetAddressTransactions(addrB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts2 := f2.requestCounts()
+	if counts2["blockchain.transaction.get"] == 0 || counts2["blockchain.block.header"] == 0 {
+		t.Fatalf("second backend reused another server's cache: %v", counts2)
+	}
+	tx := findTx(results2, sharedID)
+	if tx == nil || tx.Status.BlockTime != 1700000123 {
+		t.Fatalf("second backend tx = %+v; want timestamp from its own server", tx)
 	}
 }
