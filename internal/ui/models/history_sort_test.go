@@ -313,7 +313,7 @@ func TestHistorySortMatchesLegacyKeys(t *testing.T) {
 
 	const iterations = 300
 	for iter := 0; iter < iterations; iter++ {
-		rng := rand.New(rand.NewSource(int64(1000 + iter)))
+		rng := rand.New(rand.NewSource(int64(1000 + iter))) //nolint:gosec // deterministic test RNG
 		n := iter % 61
 		column := iter % 6
 		ascending := (iter/6)%2 == 0
@@ -367,7 +367,7 @@ func TestHistorySortTieOrderIsStable(t *testing.T) {
 
 	for _, column := range []int{1, 2, 3, 5} {
 		for _, ascending := range []bool{true, false} {
-			rng := rand.New(rand.NewSource(42))
+			rng := rand.New(rand.NewSource(42)) //nolint:gosec // deterministic test RNG
 			txs, labels := generateTieHeavyTransactions(rng, 30)
 			labelFn := func(txid string) string { return labels[txid] }
 			mock.GetTransactionLabelFn = labelFn
