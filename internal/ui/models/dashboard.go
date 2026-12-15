@@ -63,6 +63,8 @@ type MainDashboardModel struct {
 	// Cached sorted recent transactions (at most the 4 shown) and total count.
 	recentTxs     []api.Transaction
 	recentTxTotal int
+	// pendingTxCount counts unconfirmed transactions from the cached state.
+	pendingTxCount int
 
 	displayUnit wallet.DisplayUnit
 }
@@ -98,6 +100,12 @@ func NewMainDashboardModel(walletManager WalletService, configManager *config.Co
 // shows more than 4 entries, so only the first 4 sorted transactions are kept.
 func (m *MainDashboardModel) setRecentTransactions(txs []api.Transaction) {
 	m.recentTxTotal = len(txs)
+	m.pendingTxCount = 0
+	for _, tx := range txs {
+		if !tx.Status.Confirmed {
+			m.pendingTxCount++
+		}
+	}
 	sorted := make([]api.Transaction, len(txs))
 	copy(sorted, txs)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -497,9 +505,10 @@ func (m MainDashboardModel) viewGrid() string {
 
 	// Build wallet info box content
 	stealthLine := stealthBadge(m.stealth)
+	pendingLine := pendingCountChip(m.pendingTxCount)
 	walletInfoContent := walletTitle + "\n" +
 		statusIndicator + "\n" + stealthLine + "\n" +
-		balanceDisplay + "\n\n" +
+		balanceDisplay + "\n" + pendingLine + "\n\n" +
 		walletMeta
 
 	// --- Recent Activity Box ---
@@ -790,6 +799,15 @@ func (m MainDashboardModel) getDisplayUnit() wallet.DisplayUnit {
 		return wallet.DisplayUnitBTC
 	}
 	return m.displayUnit
+}
+
+// pendingCountChip renders the header pending counter. A zero count returns
+// an empty string so the reserved header line stays blank.
+func pendingCountChip(count int) string {
+	if count <= 0 {
+		return ""
+	}
+	return styles.WarningText.Render(fmt.Sprintf("○ %d pending", count))
 }
 
 // renderNetworkBadge returns a TESTNET4 tag for test-network wallets and ""
