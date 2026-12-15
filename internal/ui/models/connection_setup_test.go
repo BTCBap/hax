@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/config"
 )
 
@@ -152,5 +153,28 @@ func TestConnectionSetup_CtrlC_Quits(t *testing.T) {
 	msg := extractMsg(cmd)
 	if _, ok := msg.(tea.QuitMsg); !ok {
 		t.Errorf("expected tea.QuitMsg from ctrl+c, got %T", msg)
+	}
+}
+
+func TestConnectionSetup_RPCConfigIncludesCookieFile(t *testing.T) {
+	m := newTestConnectionSetupModel(t, false)
+	m.step = StepConfigureRPC
+	m.selectedBackendType = backend.BackendTypeRPC
+	m.network = "testnet"
+	m.hostInput.SetValue("127.0.0.1")
+	m.portInput.SetValue("8332")
+	m.cookieInput.SetValue("~/.bitcoin/.cookie")
+
+	model, _ := m.Update(keyCode(tea.KeyEnter))
+	updated := model.(ConnectionSetupModel)
+	if updated.step != StepTestConnection {
+		t.Fatalf("expected cookie-only RPC form to pass validation, got step %d", updated.step)
+	}
+	cfg := updated.buildBackendConfig()
+	if cfg.RPC == nil || cfg.RPC.CookieFile != "~/.bitcoin/.cookie" {
+		t.Fatalf("expected CookieFile in RPC config, got %+v", cfg.RPC)
+	}
+	if cfg.Type != backend.BackendTypeRPC {
+		t.Fatalf("expected RPC backend, got %s", cfg.Type)
 	}
 }
