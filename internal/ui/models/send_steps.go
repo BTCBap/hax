@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/lipgloss/v2"
 	"github.com/BTCBap/hax/internal/ui/styles"
 )
 
@@ -26,7 +25,7 @@ func renderStepBar(step, width int) string {
 	if step < 1 || step > total {
 		return ""
 	}
-	pad := lipgloss.NewStyle().Padding(0, 2)
+	pad := styles.StepBarStyle
 	sep := styles.DimText.Render(" › ")
 	parts := make([]string, total)
 	plain := 0

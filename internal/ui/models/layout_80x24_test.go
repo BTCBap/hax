@@ -194,6 +194,14 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return m
 		},
 		"connection": func(*MockWalletManager) screenModel { return NewConnectionSetupModel(nil, false) },
+		"connection_rpc": func(*MockWalletManager) screenModel {
+			m := NewConnectionSetupModel(nil, false)
+			m.step = StepConfigureRPC
+			m.hostInput.SetValue("node.example.com")
+			m.userInput.SetValue("user")
+			m.cookieInput.SetValue("~/Library/Application Support/Bitcoin/.cookie")
+			return m
+		},
 	}
 	mocks := map[string]func() *MockWalletManager{"empty": NewMockWalletManager, "hostile": hostileMock}
 	for name, build := range builders {

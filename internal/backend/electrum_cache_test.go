@@ -80,28 +80,28 @@ func (s *cacheScenario) addRawTx(t *testing.T, tx *wire.MsgTx) string {
 }
 
 func (s *cacheScenario) install(f *fakeElectrum) {
-	f.setHandler(func(method string, params []interface{}) (interface{}, bool) {
+	f.setHandler(func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		switch method {
 		case "blockchain.scripthash.get_history":
 			sh, _ := params[0].(string)
-			return append([]cacheHistoryEntry(nil), s.history[sh]...), true
+			return append([]cacheHistoryEntry(nil), s.history[sh]...), nil, true
 		case "blockchain.transaction.get":
 			txid, _ := params[0].(string)
 			if raw, ok := s.rawTxs[txid]; ok {
-				return raw, true
+				return raw, nil, true
 			}
-			return "", true
+			return "", nil, true
 		case "blockchain.block.header":
 			height := int64(params[0].(float64))
 			ts, ok := s.headerTimes[height]
 			if !ok {
 				ts = 1700000000 + height*600
 			}
-			return headerHexWithTime(uint32(ts)), true // #nosec G115 -- test fixture header timestamps fit in uint32
+			return headerHexWithTime(uint32(ts)), nil, true // #nosec G115 -- test fixture header timestamps fit in uint32
 		}
-		return nil, false
+		return nil, nil, false
 	})
 }
 

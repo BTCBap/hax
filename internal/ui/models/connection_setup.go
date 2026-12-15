@@ -65,6 +65,7 @@ type ConnectionSetupModel struct {
 	portInput    textinput.Model
 	userInput    textinput.Model
 	passInput    textinput.Model
+	cookieInput  textinput.Model
 	torPortInput textinput.Model
 
 	// Data
@@ -144,6 +145,11 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 	passInput.CharLimit = 100
 	passInput.SetWidth(20)
 
+	cookieInput := newTextInput()
+	cookieInput.Placeholder = "~/.bitcoin/.cookie"
+	cookieInput.CharLimit = 200
+	cookieInput.SetWidth(33)
+
 	torPortInput := newTextInput()
 	torPortInput.Placeholder = "9050"
 	torPortInput.SetValue("9050")
@@ -167,6 +173,7 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 		portInput:        portInput,
 		userInput:        userInput,
 		passInput:        passInput,
+		cookieInput:      cookieInput,
 		torPortInput:     torPortInput,
 		network:          "testnet",
 		useSSL:           true,
@@ -183,7 +190,7 @@ func (m ConnectionSetupModel) Init() tea.Cmd {
 func (m ConnectionSetupModel) CapturesTextInput() bool {
 	return m.hostInput.Focused() || m.portInput.Focused() ||
 		m.userInput.Focused() || m.passInput.Focused() ||
-		m.torPortInput.Focused()
+		m.cookieInput.Focused() || m.torPortInput.Focused()
 }
 
 func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
@@ -284,6 +291,8 @@ func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.userInput, cmd = m.userInput.Update(msg)
 		cmds = append(cmds, cmd)
 		m.passInput, cmd = m.passInput.Update(msg)
+		cmds = append(cmds, cmd)
+		m.cookieInput, cmd = m.cookieInput.Update(msg)
 		cmds = append(cmds, cmd)
 	}
 
@@ -440,8 +449,11 @@ func (m ConnectionSetupModel) handleConfigureRPC(msg tea.KeyPressMsg) (screenMod
 		} else if m.userInput.Focused() {
 			m.userInput.Blur()
 			return m, m.passInput.Focus()
-		} else {
+		} else if m.passInput.Focused() {
 			m.passInput.Blur()
+			return m, m.cookieInput.Focus()
+		} else {
+			m.cookieInput.Blur()
 			return m, m.hostInput.Focus()
 		}
 	case "enter":
@@ -454,13 +466,15 @@ func (m ConnectionSetupModel) handleConfigureRPC(msg tea.KeyPressMsg) (screenMod
 			m.err = fmt.Errorf("invalid port number")
 			return m, nil
 		}
-		if m.userInput.Value() == "" {
-			m.err = fmt.Errorf("RPC username is required")
-			return m, nil
-		}
-		if m.passInput.Value() == "" {
-			m.err = fmt.Errorf("RPC password is required")
-			return m, nil
+		if m.cookieInput.Value() == "" {
+			if m.userInput.Value() == "" {
+				m.err = fmt.Errorf("RPC username is required")
+				return m, nil
+			}
+			if m.passInput.Value() == "" {
+				m.err = fmt.Errorf("RPC password is required")
+				return m, nil
+			}
 		}
 		m.step = StepTestConnection
 		m.buttonState = ButtonConnect
@@ -592,10 +606,11 @@ func (m ConnectionSetupModel) buildBackendConfig() *backend.BackendConfig {
 			Type:    backend.BackendTypeRPC,
 			Network: m.network,
 			RPC: &backend.RPCConfig{
-				Host:     host,
-				Port:     port,
-				Username: m.userInput.Value(),
-				Password: m.passInput.Value(),
+				Host:       host,
+				Port:       port,
+				Username:   m.userInput.Value(),
+				Password:   m.passInput.Value(),
+				CookieFile: m.cookieInput.Value(),
 				// Local-network nodes use HTTP; public hosts must use
 				// TLS so credentials are not sent in cleartext.
 				UseSSL: !backend.HostIsPrivate(host),
@@ -808,9 +823,9 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	if m.customServer {
 		menu += "\n"
 		menu += styles.InputLabelStyle.Render("Host: ") +
-			lipgloss.NewStyle().Width(33).Render(m.hostInput.View()) + "\n"
+			styles.FixedWidth(33).Render(m.hostInput.View()) + "\n"
 		menu += styles.InputLabelStyle.Render("Port: ") +
-			lipgloss.NewStyle().Width(13).Render(m.portInput.View()) + "\n"
+			styles.FixedWidth(13).Render(m.portInput.View()) + "\n"
 		// SSL toggle
 		sslToggle := "[ ] Use SSL/TLS"
 		if m.useSSL {
@@ -831,7 +846,7 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	menu += styles.InputLabelStyle.Render("  ") + torToggle + "\n"
 	if m.useTor {
 		menu += styles.InputLabelStyle.Render("  SOCKS5 Port: ") +
-			lipgloss.NewStyle().Width(13).Render(m.torPortInput.View()) + "\n"
+			styles.FixedWidth(13).Render(m.torPortInput.View()) + "\n"
 	}
 
 	items := []styles.HelpItem{
@@ -863,7 +878,7 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	if m.width > 0 && helpWidth > m.width {
 		helpWidth = m.width
 	}
-	help := lipgloss.NewStyle().Width(helpWidth).Render(styles.RenderHelp(items...))
+	help := styles.FixedWidth(helpWidth).Render(styles.RenderHelp(items...))
 
 	return styles.CenterHorizontal(title+"\n"+subtitle+menu+"\n"+help, m.width)
 }
@@ -874,13 +889,15 @@ func (m ConnectionSetupModel) viewConfigureRPC() string {
 
 	form := "\n"
 	form += styles.InputLabelStyle.Render("Host:     ") +
-		lipgloss.NewStyle().Width(33).Render(m.hostInput.View()) + "\n"
+		styles.FixedWidth(33).Render(m.hostInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Port:     ") +
-		lipgloss.NewStyle().Width(13).Render(m.portInput.View()) + "\n"
+		styles.FixedWidth(13).Render(m.portInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Username: ") +
-		lipgloss.NewStyle().Width(23).Render(m.userInput.View()) + "\n"
+		styles.FixedWidth(23).Render(m.userInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Password: ") +
-		lipgloss.NewStyle().Width(23).Render(m.passInput.View()) + "\n"
+		styles.FixedWidth(23).Render(m.passInput.View()) + "\n"
+	form += styles.InputLabelStyle.Render("Cookie file: ") +
+		styles.FixedWidth(33).Render(m.cookieInput.View()) + "\n"
 
 	help := styles.RenderHelp(
 		styles.HK("tab", "next field"),
@@ -927,7 +944,7 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 		lipgloss.Width(styles.SuccessText.Render("✓ Connected! Press Enter to continue")),
 		lipgloss.Width(styles.ErrorText.Render("✗ Connection failed - Press Enter to retry")),
 	)
-	button = lipgloss.NewStyle().Width(buttonWidth).Render(button)
+	button = styles.FixedWidth(buttonWidth).Render(button)
 
 	// Server info section (shown after successful connection)
 	var serverInfoBody string
@@ -959,7 +976,7 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 		lipgloss.Width(styles.RenderHelp(styles.HK("enter", "continue"), styles.HK("esc", "back"))),
 		lipgloss.Width(styles.RenderHelp(styles.HK("enter", "retry"), styles.HK("esc", "back"))),
 	)
-	help = lipgloss.NewStyle().Width(helpWidth).Render(help)
+	help = styles.FixedWidth(helpWidth).Render(help)
 
 	// Keep the success details from widening the centered block.
 	serverInfo := ""

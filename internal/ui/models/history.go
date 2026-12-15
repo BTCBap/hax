@@ -53,8 +53,7 @@ type TransactionHistoryModel struct {
 	speedUp *speedUpTrayState
 
 	// Copy state
-	showCopied   bool
-	copiedTime   time.Time
+	copyStatus
 	exportedFile string // Name of exported file (for notification)
 
 	// Error auto-dismiss state
@@ -381,7 +380,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.highlightIntensity = 0.5 + 0.5*float64(m.pulseFrame%120)/120.0
 
 		if m.showCopied {
-			if time.Since(m.copiedTime) > 2*time.Second {
+			if m.expired(time.Now()) {
 				m.showCopied = false
 				m.exportedFile = ""
 			} else {
@@ -502,8 +501,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					tx := m.filteredTransactions[absoluteIndex]
 					cmd, err := copyToClipboard(tx.TxID)
 					if err == nil || cmd != nil {
-						m.showCopied = true
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick(), cmd)
 					} else {
 						m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -611,9 +609,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -640,9 +637,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -1389,7 +1385,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 	header := styles.ScreenHeaderStyle.Render("📜 Transaction History") + stealthBadge(m.stealth)
 
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		message := "✓ COPIED!"
 		if m.exportedFile != "" {
 			message = fmt.Sprintf("✓ EXPORTED: %s", m.exportedFile)
@@ -1409,9 +1405,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		if displayPage > totalPages {
 			displayPage = totalPages
 		}
-		pageInfo = lipgloss.NewStyle().
-			Foreground(styles.PastelPurple).
-			Bold(true).
+		pageInfo = styles.PageIndicatorStyle.
 			Render(fmt.Sprintf("Page %d/%d", displayPage, totalPages))
 	}
 
@@ -1480,10 +1474,7 @@ func (m TransactionHistoryModel) View() string {
 
 	searchBox := ""
 	if m.searchMode {
-		searchBox = "\n" + lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(styles.PastelPink).
-			Padding(0, 1).
+		searchBox = "\n" + styles.SearchBoxStyle.
 			Render("🔍 Search: "+m.searchInput.View()) + "\n"
 	}
 

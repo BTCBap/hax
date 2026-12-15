@@ -34,6 +34,8 @@ hax can use an Electrum server over TLS, with optional Tor SOCKS5, or your own B
 
 You choose the backend on first run and can change it in Settings.
 
+Bitcoin Core connections can use the node's cookie file instead of a username and password. Enter the path in the Cookie file field, or set `rpc.cookie_file` in `~/.hax/config.json`; it takes precedence over `rpc.username` and `rpc.password`. `~/` expands to your home directory. Common default locations are `~/.bitcoin/.cookie` for mainnet, `~/.bitcoin/testnet4/.cookie` for testnet4, and `~/Library/Application Support/Bitcoin/.cookie` on macOS. hax reads the cookie on connect and re-reads it if Core restarts and the credentials change.
+
 ## Configuration
 
 All state lives in `~/.hax/`:

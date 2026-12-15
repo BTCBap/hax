@@ -58,7 +58,7 @@ func stealthBadge(on bool) string {
 	if !on {
 		return ""
 	}
-	return lipgloss.NewStyle().Width(stealthBadgeWidth).
+	return styles.FixedWidth(stealthBadgeWidth).
 		Render(styles.DimText.Render("◌ hidden"))
 }
 
@@ -68,7 +68,7 @@ func passphraseBadge(has bool) string {
 	if !has {
 		return ""
 	}
-	return lipgloss.NewStyle().Width(passphraseBadgeWidth).
+	return styles.FixedWidth(passphraseBadgeWidth).
 		Render(styles.DimText.Render(" + passphrase"))
 }
 
