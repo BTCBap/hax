@@ -555,7 +555,7 @@ func (m UTXOsModel) headerTitle(sortKey utxoSortKey, title string) string {
 }
 
 func (m UTXOsModel) renderHeader(cols utxoColumns) string {
-	headerStyle := lipgloss.NewStyle().Foreground(styles.BitcoinGold).Bold(true)
+	headerStyle := styles.SectionTitleStyle
 	cells := []string{
 		padCell("", cols.marker),
 		padLeftCell(m.headerTitle(utxoSortValue, "Value"), cols.value),
