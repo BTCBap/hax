@@ -68,6 +68,22 @@ func EncodeMultiPart(urType string, cborData []byte, maxFragmentLen int) (*Encod
 	return &Encoder{urType: urType, fountain: fountain}, nil
 }
 
+// Segments returns the number of pure fragments needed for the payload. It is
+// 1 for single-part URs. The first Segments calls to NextPart emit those pure
+// fragments; later calls emit mixed fountain parts.
+func (e *Encoder) Segments() int {
+	if e == nil {
+		return 0
+	}
+	if e.single != "" {
+		return 1
+	}
+	if e.fountain == nil {
+		return 0
+	}
+	return e.fountain.seqLen
+}
+
 // NextPart returns the next lowercase UR part. Callers that display parts in
 // QR codes may uppercase the result.
 func (e *Encoder) NextPart() string {

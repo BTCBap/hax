@@ -349,3 +349,25 @@ func TestDecodePSBTParts(t *testing.T) {
 		}
 	})
 }
+
+func TestEncoderSegments(t *testing.T) {
+	single, err := EncodeMultiPart("bytes", []byte{1, 2, 3}, 100)
+	if err != nil {
+		t.Fatalf("single encode: %v", err)
+	}
+	if got := single.Segments(); got != 1 {
+		t.Fatalf("single Segments() = %d, want 1", got)
+	}
+
+	multi, err := EncodeMultiPart("bytes", make([]byte, 100), 30)
+	if err != nil {
+		t.Fatalf("multi encode: %v", err)
+	}
+	if got := multi.Segments(); got < 4 || got > 10 {
+		t.Fatalf("multi Segments() = %d, want 4..10", got)
+	}
+	var nilEncoder *Encoder
+	if got := nilEncoder.Segments(); got != 0 {
+		t.Fatalf("nil Segments() = %d, want 0", got)
+	}
+}
