@@ -17,6 +17,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - Bitcoin Core connections can use the node's cookie file (cookie_file) instead of a username and password.
 
 ### Changed
+- Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
 
