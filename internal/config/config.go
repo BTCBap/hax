@@ -125,7 +125,11 @@ func (cm *ConfigManager) Load() (*AppConfig, error) {
 	if config.Backend != nil {
 		config.Backend.Network = backend.NormalizeNetwork(config.Backend.Network)
 	}
-
+	for i := range config.RecentServers {
+		if config.RecentServers[i].Network != "" {
+			config.RecentServers[i].Network = backend.NormalizeNetwork(config.RecentServers[i].Network)
+		}
+	}
 	if result := cm.Validate(&config); !result.Valid {
 		return nil, fmt.Errorf("invalid config: %s", result.Errors[0].Message)
 	}

@@ -153,6 +153,10 @@ func (m *WalletManager) SetBackend(b backend.BitcoinBackend) error {
 	m.resetNetworkVerified()
 
 	m.invalidateBlockchainCache()
+	m.prevTxs.clear()
+	if m.state != nil {
+		m.state.ResetForBackendSwitch()
+	}
 
 	if m.unlocked {
 		if m.scanCancel != nil {
@@ -195,6 +199,7 @@ func (m *WalletManager) invalidateBlockchainCache() {
 	m.cache.FeesUpdatedAt = time.Time{}
 
 	for addr := range m.cache.Addresses {
+		m.cache.Addresses[addr].HasHistory = false
 		m.cache.Addresses[addr].Balance = 0
 		m.cache.Addresses[addr].LastChecked = time.Time{}
 	}

@@ -1,5 +1,7 @@
 package backend
 
+import "strings"
+
 // MaxFeeRateSatPerVB is the highest backend-provided fee estimate hax will
 // use. Anything above it is treated as unavailable, so a malicious server
 // cannot turn a send into a fee drain.
@@ -46,13 +48,59 @@ type RPCConfig struct {
 	CookieFile string `json:"cookie_file,omitempty"`
 }
 
-// SavedServer represents a user's recently-used Electrum server
+// maxFilteredServers bounds how many entries are offered for one network, so a
+// hostile or corrupt config cannot create an unbounded picker.
+const maxFilteredServers = 100
+
+// SavedServer represents a user's saved or recently-used Electrum server.
+// Network is optional for compatibility with older recent-server entries;
+// an entry without one is offered only when it matches a known public server
+// of the requested network.
 type SavedServer struct {
-	Name   string `json:"name"`
-	Host   string `json:"host"`
-	Port   int    `json:"port"`
-	UseSSL bool   `json:"use_ssl"`
-	UseTor bool   `json:"use_tor"`
+	Name    string `json:"name"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	UseSSL  bool   `json:"use_ssl"`
+	UseTor  bool   `json:"use_tor"`
+	Network string `json:"network,omitempty"`
+}
+
+// MatchesNetwork reports whether the server belongs to network. Entries with
+// an explicit network must match it; legacy entries without one are accepted
+// only when they name a known public server for that network.
+func (s SavedServer) MatchesNetwork(network string) bool {
+	network = NormalizeNetwork(network)
+	if network != "mainnet" && network != "testnet" {
+		return false
+	}
+	if s.Network != "" {
+		return NormalizeNetwork(s.Network) == network
+	}
+	for _, pub := range PublicElectrumServers[network] {
+		if strings.EqualFold(pub.Host, s.Host) && pub.Port == s.Port {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterServersForNetwork returns the servers that provably belong to network.
+// The result is capped so callers stay bounded on untrusted config files.
+func FilterServersForNetwork(servers []SavedServer, network string) []SavedServer {
+	capacity := len(servers)
+	if capacity > maxFilteredServers {
+		capacity = maxFilteredServers
+	}
+	out := make([]SavedServer, 0, capacity)
+	for _, s := range servers {
+		if len(out) >= maxFilteredServers {
+			break
+		}
+		if s.MatchesNetwork(network) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // PublicElectrumServer represents a well-known public Electrum server

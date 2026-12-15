@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Press O to switch the connected Electrum server or add, edit and remove saved servers per network.
 - Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
 
 - Send's fee step shows which server the estimates came from and how old they are.
