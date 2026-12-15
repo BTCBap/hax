@@ -115,7 +115,20 @@ type ElectrumBackend struct {
 	drops       chan error // unexpected connection loss, see Drops
 	pinging     atomic.Bool
 	idleTimeout time.Duration
+
+	// Immutable data from this backend's server: raw transaction hex by
+	// txid and settled block header timestamps by height. The cache lives
+	// on the backend instance, which is bound to one server and network.
+	cacheMu         sync.Mutex
+	txHexCache      map[string]string
+	headerTimeCache map[int64]int64
 }
+
+const (
+	maxTxCacheEntries     = 20000
+	maxHeaderCacheEntries = 20000
+	settledHeaderDepth    = 6
+)
 
 // NewElectrumBackend creates a new Electrum backend
 func NewElectrumBackend(config *BackendConfig) (*ElectrumBackend, error) {
@@ -136,6 +149,8 @@ func NewElectrumBackend(config *BackendConfig) (*ElectrumBackend, error) {
 		subscriptions:    make(map[string]bool),
 		subStatus:        make(map[string]string),
 		drops:            make(chan error, 1),
+		txHexCache:       make(map[string]string),
+		headerTimeCache:  make(map[int64]int64),
 	}, nil
 }
 
@@ -1130,8 +1145,94 @@ func (b *ElectrumBackend) GetAddressTransactions(address string) ([]api.Transact
 	return transactions, nil
 }
 
+func (b *ElectrumBackend) cachedTxHex(txid string) (string, bool) {
+	key := strings.ToLower(txid)
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	rawHex, ok := b.txHexCache[key]
+	return rawHex, ok
+}
+
+func (b *ElectrumBackend) storeTxHex(txid, rawHex string) {
+	key := strings.ToLower(txid)
+	if key == "" || rawHex == "" {
+		return
+	}
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	if b.txHexCache == nil {
+		b.txHexCache = make(map[string]string)
+	}
+	if _, exists := b.txHexCache[key]; !exists && len(b.txHexCache) >= maxTxCacheEntries {
+		b.txHexCache = make(map[string]string)
+	}
+	b.txHexCache[key] = rawHex
+}
+
+// settledHeader reports whether height is at least 6 blocks below the
+// current known tip, so its timestamp will not change in a reorg.
+func (b *ElectrumBackend) settledHeader(height int64) bool {
+	if height <= 0 {
+		return false
+	}
+	b.subMu.RLock()
+	tip := b.lastTip
+	b.subMu.RUnlock()
+	return tip > 0 && height+settledHeaderDepth <= tip
+}
+
+func (b *ElectrumBackend) cachedHeaderTime(height int64) (int64, bool) {
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	ts, ok := b.headerTimeCache[height]
+	return ts, ok
+}
+
+func (b *ElectrumBackend) storeHeaderTime(height, timestamp int64) {
+	if !b.settledHeader(height) {
+		return
+	}
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	if b.headerTimeCache == nil {
+		b.headerTimeCache = make(map[int64]int64)
+	}
+	if _, exists := b.headerTimeCache[height]; !exists && len(b.headerTimeCache) >= maxHeaderCacheEntries {
+		b.headerTimeCache = make(map[int64]int64)
+	}
+	b.headerTimeCache[height] = timestamp
+}
+
+// fetchRawTransaction returns the decoded transaction and its raw hex,
+// reusing the cached raw hex for a txid when available.
+func (b *ElectrumBackend) fetchRawTransaction(txid string) (*wire.MsgTx, string, error) {
+	if rawHex, ok := b.cachedTxHex(txid); ok {
+		if msgTx, err := decodeRawTx(txid, rawHex); err == nil {
+			return msgTx, rawHex, nil
+		}
+	}
+	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
+	if err != nil {
+		return nil, "", err
+	}
+	var rawHex string
+	if err := json.Unmarshal(result, &rawHex); err != nil {
+		return nil, "", fmt.Errorf("failed to parse transaction hex: %w", err)
+	}
+	msgTx, err := decodeRawTx(txid, rawHex)
+	if err != nil {
+		return nil, "", err
+	}
+	b.storeTxHex(txid, rawHex)
+	return msgTx, rawHex, nil
+}
+
 // getBlockTimestamp retrieves the timestamp for a block at given height
 func (b *ElectrumBackend) getBlockTimestamp(height int64) (int64, error) {
+	if ts, ok := b.cachedHeaderTime(height); ok {
+		return ts, nil
+	}
+
 	// Get block header at height
 	result, err := b.request("blockchain.block.header", []interface{}{height})
 	if err != nil {
@@ -1173,6 +1274,7 @@ func (b *ElectrumBackend) getBlockTimestamp(height int64) (int64, error) {
 		return 0, fmt.Errorf("implausible block timestamp %d", timestamp)
 	}
 
+	b.storeHeaderTime(height, timestamp)
 	return timestamp, nil
 }
 
@@ -1185,17 +1287,7 @@ func (b *ElectrumBackend) GetTransaction(txid string) (*api.Transaction, error) 
 	}
 
 	// Get raw transaction hex (mempool-electrs doesn't support verbose mode)
-	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
-	if err != nil {
-		return nil, err
-	}
-
-	var rawHex string
-	if err := json.Unmarshal(result, &rawHex); err != nil {
-		return nil, fmt.Errorf("failed to parse transaction hex: %w", err)
-	}
-
-	msgTx, err := decodeRawTx(txid, rawHex)
+	msgTx, rawHex, err := b.fetchRawTransaction(txid)
 	if err != nil {
 		return nil, err
 	}
@@ -1273,15 +1365,11 @@ func (b *ElectrumBackend) GetRawTransaction(txid string, _ int64) (*wire.MsgTx, 
 			return nil, err
 		}
 	}
-	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
+	msgTx, _, err := b.fetchRawTransaction(txid)
 	if err != nil {
 		return nil, err
 	}
-	var rawHex string
-	if err := json.Unmarshal(result, &rawHex); err != nil {
-		return nil, fmt.Errorf("failed to parse transaction hex: %w", err)
-	}
-	return decodeRawTx(txid, rawHex)
+	return msgTx, nil
 }
 
 // GetTransactionWithFee retrieves transaction details including fee calculation

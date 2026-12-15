@@ -22,6 +22,10 @@ type fakeElectrum struct {
 	mu      sync.Mutex
 	conns   []net.Conn
 	silence atomic.Bool // stop answering (but keep the socket open)
+
+	reqMu   sync.Mutex
+	counts  map[string]int
+	handler func(method string, params []interface{}) (interface{}, bool)
 }
 
 func newFakeElectrum(t *testing.T) *fakeElectrum {
@@ -30,7 +34,7 @@ func newFakeElectrum(t *testing.T) *fakeElectrum {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeElectrum{l: l}
+	f := &fakeElectrum{l: l, counts: make(map[string]int)}
 	f.tip.Store(100)
 	f.status.Store("s1")
 	go f.serve()
@@ -69,17 +73,30 @@ func (f *fakeElectrum) handle(c net.Conn) {
 		if f.silence.Load() {
 			continue
 		}
+		f.reqMu.Lock()
+		if f.counts == nil {
+			f.counts = make(map[string]int)
+		}
+		f.counts[req.Method]++
+		handler := f.handler
+		f.reqMu.Unlock()
 		var result interface{}
-		switch req.Method {
-		case "server.version":
-			result = []string{"fake 1.0", "1.4"}
-		case "server.ping":
-			f.pings.Add(1)
-			result = nil
-		case "blockchain.headers.subscribe":
-			result = map[string]interface{}{"height": f.tip.Load(), "hex": ""}
-		case "blockchain.scripthash.subscribe":
-			result = f.status.Load().(string)
+		handled := false
+		if handler != nil {
+			result, handled = handler(req.Method, req.Params)
+		}
+		if !handled {
+			switch req.Method {
+			case "server.version":
+				result = []string{"fake 1.0", "1.4"}
+			case "server.ping":
+				f.pings.Add(1)
+				result = nil
+			case "blockchain.headers.subscribe":
+				result = map[string]interface{}{"height": f.tip.Load(), "hex": ""}
+			case "blockchain.scripthash.subscribe":
+				result = f.status.Load().(string)
+			}
 		}
 		out, _ := json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
 		_, _ = c.Write(append(out, '\n'))
@@ -95,12 +112,39 @@ func (f *fakeElectrum) dropAll() {
 	f.conns = nil
 }
 
+func (f *fakeElectrum) setHandler(h func(method string, params []interface{}) (interface{}, bool)) {
+	f.reqMu.Lock()
+	f.handler = h
+	f.reqMu.Unlock()
+}
+
+func (f *fakeElectrum) requestCounts() map[string]int {
+	f.reqMu.Lock()
+	defer f.reqMu.Unlock()
+	out := make(map[string]int, len(f.counts))
+	for k, v := range f.counts {
+		out[k] = v
+	}
+	return out
+}
+
+func (f *fakeElectrum) resetCounts() {
+	f.reqMu.Lock()
+	f.counts = make(map[string]int)
+	f.reqMu.Unlock()
+}
+
 func (f *fakeElectrum) backend(t *testing.T) *ElectrumBackend {
+	t.Helper()
+	return f.backendForNetwork(t, "testnet4")
+}
+
+func (f *fakeElectrum) backendForNetwork(t *testing.T, network string) *ElectrumBackend {
 	t.Helper()
 	host, port, _ := net.SplitHostPort(f.l.Addr().String())
 	p, _ := strconv.Atoi(port)
 	b, err := NewElectrumBackend(&BackendConfig{
-		Type: BackendTypeElectrum, Network: "testnet4",
+		Type: BackendTypeElectrum, Network: network,
 		Electrum: &ElectrumConfig{Host: host, Port: p},
 	})
 	if err != nil {
