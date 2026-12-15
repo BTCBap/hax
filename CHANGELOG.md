@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Receive warns when the shown address was already used and points to a fresh one.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added
