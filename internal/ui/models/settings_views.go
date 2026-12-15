@@ -69,7 +69,7 @@ func (m SettingsModel) View() string {
 
 	// Copy status - inline with header (pastel green, matching theme)
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -492,7 +492,7 @@ func (m SettingsModel) viewDescriptorMenu() string {
 
 	// Copy status - inline with header
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		msg := m.copyMessage
 		if msg == "" {
 			msg = "COPIED!"
@@ -683,7 +683,7 @@ func (m SettingsModel) viewMnemonic() string {
 
 	// Copy status
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = styles.CopyStatusStyle.Render("✓ " + m.copyMessage)
 	}
 
