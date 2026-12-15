@@ -18,6 +18,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
+- Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
 - Automatic coin selection uses confirmed coins first and only spends unconfirmed coins when confirmed ones are not enough.
 - History search, the Dashboard and the UTXOs screen are faster on large wallets, with the History search keystroke ~17x faster, the Dashboard view ~2.6x faster and the UTXO view ~1.4x faster with 61% fewer allocations.
