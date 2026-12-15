@@ -20,6 +20,10 @@ import (
 const (
 	bip322MessageTag = "BIP0322-signed-message"
 
+	// bip322SigPrefix is the optional prefix used by the newer BIP322
+	// revision for simple signatures.
+	bip322SigPrefix = "smp"
+
 	// MaxBIP322MessageSize is the largest message accepted for BIP322 signing
 	// and verification.
 	MaxBIP322MessageSize = 4 * 1024
@@ -157,7 +161,9 @@ func decodeWitnessStack(raw []byte) (wire.TxWitness, error) {
 
 // SignSimple creates a BIP322 simple signature for address and message. It
 // supports P2WPKH and P2TR (BIP86 key-path) addresses. The returned value is
-// the base64 encoding of the consensus-encoded witness stack.
+// the plain base64 encoding of the consensus-encoded witness stack, without
+// the "smp" prefix used by newer BIP322 revisions, matching what Sparrow and
+// other wallets accept today.
 func SignSimple(privKey *btcec.PrivateKey, address, message string) (string, error) {
 	if privKey == nil {
 		return "", fmt.Errorf("missing private key")
@@ -233,9 +239,35 @@ func SignSimple(privKey *btcec.PrivateKey, address, message string) (string, err
 	return base64.StdEncoding.EncodeToString(encoded), nil
 }
 
+// decodeBIP322Signature decodes a base64 BIP322 simple signature. An optional
+// leading "smp" prefix is stripped only when the remainder is valid base64, so
+// plain base64 signatures are always accepted unchanged.
+func decodeBIP322Signature(sig string) ([]byte, error) {
+	maxLen := base64.StdEncoding.EncodedLen(maxBIP322SignatureBytes)
+	if sig == "" || len(sig) > maxLen+len(bip322SigPrefix) {
+		return nil, fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
+	}
+	if strings.ContainsAny(sig, " \t\r\n") {
+		return nil, fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
+	}
+	raw, err := base64.StdEncoding.Strict().DecodeString(sig)
+	if err != nil && strings.HasPrefix(sig, bip322SigPrefix) {
+		rest := sig[len(bip322SigPrefix):]
+		if rest != "" && len(rest) <= maxLen {
+			raw, err = base64.StdEncoding.Strict().DecodeString(rest)
+		}
+	}
+	if err != nil || len(raw) == 0 || len(raw) > maxBIP322SignatureBytes {
+		return nil, fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
+	}
+	return raw, nil
+}
+
 // VerifySimple verifies a base64-encoded BIP322 simple signature for address
-// and message. It accepts P2WPKH and P2TR key-path signatures and returns nil
-// only when the witness satisfies the address script under standard flags.
+// and message. Both plain base64 signatures and signatures with the newer
+// "smp" prefix are accepted. It accepts P2WPKH and P2TR key-path signatures
+// and returns nil only when the witness satisfies the address script under
+// standard flags.
 func VerifySimple(address, message, sigBase64 string) error {
 	if len(message) > MaxBIP322MessageSize {
 		return fmt.Errorf("message is too long (max %d bytes)", MaxBIP322MessageSize)
@@ -254,15 +286,9 @@ func VerifySimple(address, message, sigBase64 string) error {
 		return fmt.Errorf("failed to build address script: %w", err)
 	}
 
-	if sigBase64 == "" || len(sigBase64) > base64.StdEncoding.EncodedLen(maxBIP322SignatureBytes) {
-		return fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
-	}
-	if strings.ContainsAny(sigBase64, " \t\r\n") {
-		return fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
-	}
-	raw, err := base64.StdEncoding.Strict().DecodeString(sigBase64)
-	if err != nil || len(raw) == 0 || len(raw) > maxBIP322SignatureBytes {
-		return fmt.Errorf("%w: malformed encoding", errInvalidBIP322Signature)
+	raw, err := decodeBIP322Signature(sigBase64)
+	if err != nil {
+		return err
 	}
 	witness, err := decodeWitnessStack(raw)
 	if err != nil {
