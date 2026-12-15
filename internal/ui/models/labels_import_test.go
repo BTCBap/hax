@@ -47,19 +47,19 @@ func TestPreviewBIP329CountsKnownTypes(t *testing.T) {
 	if preview != want {
 		t.Fatalf("preview = %+v, want %+v", preview, want)
 	}
-	if got, wantLine := preview.summary(), "2 tx labels · 1 address label · 2 outputs (1 frozen)"; got != wantLine {
+	if got, wantLine := preview.summary(), "2 tx labels · 1 address label · 2 outputs (1 frozen) · 0 input labels"; got != wantLine {
 		t.Fatalf("summary = %q, want %q", got, wantLine)
 	}
 }
 
 func TestPreviewBIP329SummarySingularForms(t *testing.T) {
-	preview := bip329Preview{Tx: 1, Addr: 1, Output: 1, Frozen: 1}
-	if got, want := preview.summary(), "1 tx label · 1 address label · 1 output (1 frozen)"; got != want {
+	preview := bip329Preview{Tx: 1, Addr: 1, Output: 1, Input: 1, Frozen: 1}
+	if got, want := preview.summary(), "1 tx label · 1 address label · 1 output (1 frozen) · 1 input label"; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 
 	preview = bip329Preview{}
-	if got, want := preview.summary(), "0 tx labels · 0 address labels · 0 outputs (0 frozen)"; got != want {
+	if got, want := preview.summary(), "0 tx labels · 0 address labels · 0 outputs (0 frozen) · 0 input labels"; got != want {
 		t.Fatalf("summary = %q, want %q", got, want)
 	}
 }
@@ -184,7 +184,7 @@ func TestSettings_LabelImportConfirmCallsWalletOnce(t *testing.T) {
 		t.Fatalf("import called %d times before confirm", calls)
 	}
 	previewView := m.View()
-	if !strings.Contains(stripANSI(previewView), "2 tx labels · 1 address label · 2 outputs (1 frozen)") {
+	if !strings.Contains(stripANSI(previewView), "2 tx labels · 1 address label · 2 outputs (1 frozen) · 0 input labels") {
 		t.Fatalf("preview counts missing:\n%s", stripANSI(previewView))
 	}
 
@@ -345,5 +345,16 @@ func TestSettings_LabelImportStagesKeepLineCount(t *testing.T) {
 				assertFits(t, view, size.w)
 			}
 		})
+	}
+}
+
+func TestPreviewBIP329CountsInputRecords(t *testing.T) {
+	data := `{"type":"input","ref":"` + strings.Repeat("ab", 32) + `:0","label":"coin"}`
+	preview, err := previewBIP329(data)
+	if err != nil {
+		t.Fatalf("previewBIP329: %v", err)
+	}
+	if preview.Input != 1 || preview.summary() != "0 tx labels · 0 address labels · 0 outputs (0 frozen) · 1 input label" {
+		t.Fatalf("preview = %+v (%q)", preview, preview.summary())
 	}
 }

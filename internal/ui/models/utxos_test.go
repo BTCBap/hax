@@ -132,3 +132,28 @@ func TestSend_SkipsFrozenCoins(t *testing.T) {
 		t.Fatalf("coin control view doesn't mention the frozen coin:\n%s", v)
 	}
 }
+
+func TestUTXOs_SummaryCacheRefreshesOnFreezeAndSync(t *testing.T) {
+	mock := NewMockWalletManager()
+	m := NewUTXOsModel(mock, nil)
+	m.width, m.height = 120, 40
+	m.utxos = freezeTestUTXOs()
+	m.sortAndUpdateTable()
+	if m.summaryTotal != 100_000 || m.summaryFrozen != 0 || m.summaryFrozenCount != 0 {
+		t.Fatalf("initial summary total=%d frozen=%d count=%d", m.summaryTotal, m.summaryFrozen, m.summaryFrozenCount)
+	}
+
+	model, _ := m.Update(keyRune('f'))
+	m = model.(UTXOsModel)
+	if m.summaryFrozen != 90_000 || m.summaryFrozenCount != 1 {
+		t.Fatalf("after freeze frozen=%d count=%d", m.summaryFrozen, m.summaryFrozenCount)
+	}
+
+	model, _ = m.Update(StateChangedMsg{State: wallet.WalletStateSnapshot{UTXOs: []api.UTXO{{
+		TxID: "newcoin", Vout: 0, Value: 12_345, Status: api.Status{Confirmed: false},
+	}}}})
+	m = model.(UTXOsModel)
+	if m.summaryTotal != 12_345 || m.summaryMempool != 12_345 || m.summaryFrozen != 0 {
+		t.Fatalf("after sync total=%d mempool=%d frozen=%d", m.summaryTotal, m.summaryMempool, m.summaryFrozen)
+	}
+}
