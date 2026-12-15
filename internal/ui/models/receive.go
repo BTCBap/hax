@@ -26,6 +26,7 @@ type ReceiveModel struct {
 	// navigation stops at the gap limit below it.
 	firstUnusedIndex uint32
 	addressBalance   api.Satoshi // Balance of current address
+	addressUsed      bool        // Current address was already used
 	generatingNew    bool
 	showCopied       bool
 	copiedTime       time.Time
@@ -157,6 +158,19 @@ func (m ReceiveModel) loadAddressByIndex(index uint32) tea.Cmd {
 	}
 }
 
+func (m ReceiveModel) isAddressUsed(address string, index uint32) bool {
+	if m.walletManager != nil {
+		for _, account := range m.walletManager.GetAccounts() {
+			for _, addr := range account.Addresses {
+				if addr.Address == address {
+					return addr.Used
+				}
+			}
+		}
+	}
+	return index < m.firstUnusedIndex
+}
+
 func (m ReceiveModel) verifyAddressOnDevice() tea.Cmd {
 	walletMgr := m.walletManager
 	addr := m.selectedAddress
@@ -213,6 +227,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.derivationPath = msg.Path
 			m.currentIndex = msg.Index
 			m.addressBalance = msg.Balance
+			m.addressUsed = m.isAddressUsed(msg.Address, msg.Index)
 			m.revealProgress = 0.0
 			m.glowIntensity = 0.0
 			cmds = append(cmds, m.animateTick())
