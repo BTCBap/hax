@@ -1,6 +1,7 @@
 package wallet
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -106,18 +107,24 @@ func (m *WalletManager) accountForAddressLocked(address string) *AccountData {
 	return nil
 }
 
-// setLabel sets or (for an empty label) deletes a label, capping it at
-// 255 characters without splitting a UTF-8 sequence.
-func setLabel(labels *map[string]string, key, label string) {
+// normalizeLabel trims a label and caps it at 255 characters without
+// splitting a UTF-8 sequence.
+func normalizeLabel(label string) string {
 	label = strings.TrimSpace(label)
+	if r := []rune(label); len(r) > 255 {
+		label = string(r[:255])
+	}
+	return label
+}
+
+// setLabel sets or (for an empty label) deletes a label.
+func setLabel(labels *map[string]string, key, label string) {
+	label = normalizeLabel(label)
 	if label == "" {
 		if *labels != nil {
 			delete(*labels, key)
 		}
 		return
-	}
-	if r := []rune(label); len(r) > 255 {
-		label = string(r[:255])
 	}
 	if *labels == nil {
 		*labels = make(map[string]string)
@@ -131,6 +138,30 @@ const maxBIP329InputIndex = 100000
 // bip329InputRef formats the reference of input vin in transaction txid.
 func bip329InputRef(txid string, vin uint32) string {
 	return outpointKey(strings.ToLower(txid), vin)
+}
+
+// parseInputRef validates a BIP-329 input ref: 64 hex characters, a colon,
+// and a decimal vin index below maxBIP329InputIndex.
+func parseInputRef(ref string) (string, uint32, bool) {
+	txid, n, ok := strings.Cut(ref, ":")
+	if !ok || len(txid) != 64 || len(n) == 0 || len(n) > 5 {
+		return "", 0, false
+	}
+	if _, err := hex.DecodeString(txid); err != nil {
+		return "", 0, false
+	}
+	var vin uint32
+	for i := 0; i < len(n); i++ {
+		c := n[i]
+		if c < '0' || c > '9' {
+			return "", 0, false
+		}
+		vin = vin*10 + uint32(c-'0')
+	}
+	if vin >= maxBIP329InputIndex {
+		return "", 0, false
+	}
+	return strings.ToLower(txid), vin, true
 }
 
 // inputPrevAddress returns the previous output address of vin, falling back
@@ -230,7 +261,7 @@ func (m *WalletManager) bip329InputRecordsLocked() []bip329Record {
 			if seen[ref] {
 				continue
 			}
-			label := m.coinLabelLocked(vin.TxID, prevAddr)
+			label := m.spentCoinLabelLocked(tx.TxID, uint32(i), vin.TxID, prevAddr)
 			if label == "" {
 				continue
 			}
@@ -241,10 +272,23 @@ func (m *WalletManager) bip329InputRecordsLocked() []bip329Record {
 	return recs
 }
 
-// coinLabelLocked returns the label of the coin an input spends: the address
-// label of the previous output, else the previous transaction's label.
+// spentCoinLabelLocked returns the label of the coin input vin of txid
+// spends: an imported input label, else the previous output's address
+// label, else the previous transaction's label. Callers hold dataMu.
+func (m *WalletManager) spentCoinLabelLocked(txid string, vin uint32, prevTxID, prevAddr string) string {
+	if m.data == nil {
+		return ""
+	}
+	if label := m.data.InputLabels[bip329InputRef(txid, vin)]; label != "" {
+		return label
+	}
+	return m.derivedCoinLabelLocked(prevTxID, prevAddr)
+}
+
+// derivedCoinLabelLocked returns the coin label from the previous output's
+// address label or, failing that, the previous transaction's label.
 // Callers hold dataMu.
-func (m *WalletManager) coinLabelLocked(prevTxID, prevAddr string) string {
+func (m *WalletManager) derivedCoinLabelLocked(prevTxID, prevAddr string) string {
 	if m.data == nil {
 		return ""
 	}
@@ -273,8 +317,9 @@ type bip329Record struct {
 func strPtr(s string) *string { return &s }
 
 // ImportLabelsBIP329 imports BIP-329 JSON Lines: transaction labels,
-// labels of this wallet's addresses, and the spendable flag of outputs
-// (spendable:false freezes a coin). Other records are skipped.
+// labels of this wallet's addresses, the spendable flag of outputs
+// (spendable:false freezes a coin), and labels of inputs spending our
+// coins. Other records are skipped.
 func (m *WalletManager) ImportLabelsBIP329(data string) (int, error) {
 	if !m.unlocked {
 		return 0, fmt.Errorf("wallet is locked")
@@ -286,6 +331,26 @@ func (m *WalletManager) ImportLabelsBIP329(data string) (int, error) {
 	// Initialize map if nil
 	if m.data.TransactionLabels == nil {
 		m.data.TransactionLabels = make(map[string]string)
+	}
+
+	var inputTxs map[string]api.Transaction
+	var ourAddrs map[string]bool
+	ensureInputIndex := func() {
+		if inputTxs != nil {
+			return
+		}
+		inputTxs = make(map[string]api.Transaction)
+		if m.cache != nil {
+			for _, tx := range m.cache.GetTransactionsForDisplay() {
+				inputTxs[strings.ToLower(tx.TxID)] = tx
+			}
+		}
+		ourAddrs = make(map[string]bool)
+		for _, acc := range m.data.Accounts {
+			for _, addr := range acc.Addresses {
+				ourAddrs[addr.Address] = true
+			}
+		}
 	}
 
 	imported := 0
@@ -320,6 +385,38 @@ func (m *WalletManager) ImportLabelsBIP329(data string) (int, error) {
 				setFrozenLocked(m.data, outpointKey(txid, vout), !*r.Spendable)
 				imported++
 			}
+		case "input":
+			if r.Label == nil {
+				continue
+			}
+			txid, vin, ok := parseInputRef(r.Ref)
+			if !ok {
+				continue
+			}
+			ensureInputIndex()
+			tx, ok := inputTxs[txid]
+			if !ok || uint64(vin) >= uint64(len(tx.Vin)) {
+				continue
+			}
+			in := tx.Vin[vin]
+			prevAddr := inputPrevAddress(inputTxs, in)
+			if prevAddr == "" || !ourAddrs[prevAddr] {
+				continue
+			}
+			label := normalizeLabel(*r.Label)
+			if label == "" {
+				continue
+			}
+			ref := bip329InputRef(tx.TxID, vin)
+			if label == m.derivedCoinLabelLocked(in.TxID, prevAddr) {
+				delete(m.data.InputLabels, ref)
+			} else if m.data.InputLabels[ref] != label {
+				if m.data.InputLabels == nil {
+					m.data.InputLabels = make(map[string]string)
+				}
+				m.data.InputLabels[ref] = label
+			}
+			imported++
 		}
 	}
 
