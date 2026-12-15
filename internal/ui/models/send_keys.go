@@ -385,6 +385,9 @@ func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.C
 			m.utxoSelected[i] = false
 		}
 	case "f":
+		if m.sendAll {
+			return m, nil
+		}
 		if len(m.utxos) == 0 {
 			return m, nil
 		}

@@ -120,3 +120,43 @@ func TestSend_FreezeErrorLeavesCoinsUnchanged(t *testing.T) {
 		}
 	}
 }
+
+func TestSend_FreezeIgnoredInSendAll(t *testing.T) {
+	var calls int
+	m, _ := newFreezeTestSend(t, func(string, uint32, bool) error {
+		calls++
+		return nil
+	})
+	m.sendAll = true
+	m.cursor = 1
+	beforeUTXOs := append([]api.UTXO(nil), m.utxos...)
+	beforeSelected := append([]bool(nil), m.utxoSelected...)
+	beforeHeight := lipgloss.Height(m.View())
+
+	model, _ := m.Update(keyRune('f'))
+	updated := asSendModel(t, model)
+
+	if calls != 0 {
+		t.Fatalf("SetUTXOFrozen called %d times, want 0", calls)
+	}
+	if len(updated.utxos) != len(beforeUTXOs) {
+		t.Fatalf("utxos len = %d, want %d", len(updated.utxos), len(beforeUTXOs))
+	}
+	for i := range beforeUTXOs {
+		if updated.utxos[i] != beforeUTXOs[i] {
+			t.Fatalf("utxos[%d] changed: %+v, want %+v", i, updated.utxos[i], beforeUTXOs[i])
+		}
+	}
+	if len(updated.utxoSelected) != len(beforeSelected) {
+		t.Fatalf("utxoSelected len = %d, want %d", len(updated.utxoSelected), len(beforeSelected))
+	}
+	if updated.frozenCount != 0 {
+		t.Fatalf("frozenCount = %d, want 0", updated.frozenCount)
+	}
+	if strings.Contains(stripANSI(updated.View()), "f freeze") {
+		t.Fatalf("send-all view shows freeze hint:\n%s", updated.View())
+	}
+	if got := lipgloss.Height(updated.View()); got != beforeHeight {
+		t.Fatalf("view height = %d, want %d", got, beforeHeight)
+	}
+}
