@@ -511,9 +511,11 @@ func (m SendModel) psbtExportHeader() (header, statusText string, statusStyle li
 	return title + "\n" + subtitle, statusText, statusStyle
 }
 
-// cosignerSigningLines renders one fixed line per cosigner plus a final
-// next-action line. Single-sig wallets get no lines. The status is read from
-// the current PSBT every render, so it updates after signing and import events.
+// cosignerSigningLines renders the original cosigner status rows for
+// multisig wallets, with a fallback to the configured cosigners so the block
+// keeps a fixed height, plus one final next-action line. Single-sig wallets
+// get no lines. The status is read from the current PSBT every render, so it
+// updates after signing and import events.
 func (m SendModel) cosignerSigningLines() []string {
 	if m.walletManager == nil || !m.walletManager.IsMultisig() {
 		return nil
@@ -548,11 +550,15 @@ func (m SendModel) cosignerSigningLines() []string {
 		contentWidth = 20
 	}
 
-	lines := make([]string, 0, len(statuses)+1)
+	lines := make([]string, 0, len(statuses)+3)
+	lines = append(lines, "")
+	lines = append(lines, styles.HighlightText.Render("Cosigners:"))
+
 	signed := 0
 	nextName := ""
+	nextCanSign := false
 	for _, cs := range statuses {
-		name := strings.TrimSpace(cs.Name)
+		name := cs.Name
 		if name == "" {
 			name = "Cosigner"
 		}
@@ -564,22 +570,46 @@ func (m SendModel) cosignerSigningLines() []string {
 			fp = "unknown"
 		}
 
-		icon := "○"
-		style := styles.DimText
+		var statusIcon string
+		var statusColor lipgloss.Style
+		var suffix string
 		if cs.HasSigned {
 			signed++
-			icon = "✓"
-			style = styles.SuccessText
+			statusIcon = "✓"
+			statusColor = styles.CosignerSignedStyle
+			suffix = " signed"
+		} else if cs.CanSign {
+			statusIcon = "○"
+			statusColor = styles.CosignerPendingStyle
+			suffix = " can sign"
+		} else {
+			statusIcon = "·"
+			statusColor = styles.DimText
+			suffix = " external"
 		}
-		nameWidth := contentWidth - lipgloss.Width(icon) - 2 - lipgloss.Width(fp)
+
+		if !cs.HasSigned && (nextName == "" || (cs.CanSign && !nextCanSign)) {
+			nextName = name
+			nextCanSign = cs.CanSign
+		}
+
+		// Prefix "  <icon> " plus " [<fp>]" and the status suffix.
+		nameWidth := contentWidth - 4 - 3 - lipgloss.Width(fp) - lipgloss.Width(suffix)
 		if nameWidth < 1 {
 			nameWidth = 1
 		}
 		name = truncateDisplay(name, nameWidth)
-		lines = append(lines, style.Render(icon+" "+name+" "+fp))
-		if !cs.HasSigned && nextName == "" {
-			nextName = name
+
+		line := fmt.Sprintf("  %s %s [%s]",
+			statusColor.Render(statusIcon),
+			name,
+			styles.DimText.Render(fp))
+		if cs.HasSigned || cs.CanSign {
+			line += statusColor.Render(suffix)
+		} else {
+			line += styles.DimText.Render(suffix)
 		}
+		lines = append(lines, truncateDisplay(line, contentWidth))
 	}
 
 	required := m.psbtSigsTotal
@@ -588,9 +618,8 @@ func (m SendModel) cosignerSigningLines() []string {
 			required = cfg.M
 		}
 	}
-	ready := required > 0 && (m.psbtSigsAdded >= required || signed >= required)
-	if ready {
-		lines = append(lines, styles.SuccessText.Render("Ready to broadcast"))
+	if required > 0 && (m.psbtSigsAdded >= required || signed >= required) {
+		lines = append(lines, truncateDisplay(styles.SuccessText.Render("Ready to broadcast"), contentWidth))
 		return lines
 	}
 
@@ -604,7 +633,8 @@ func (m SendModel) cosignerSigningLines() []string {
 		nameWidth = 1
 	}
 	nextName = truncateDisplay(nextName, nameWidth)
-	lines = append(lines, styles.HighlightText.Render(nextPrefix+nextName+nextSuffix))
+	lines = append(lines, truncateDisplay(
+		styles.HighlightText.Render(nextPrefix+nextName+nextSuffix), contentWidth))
 	return lines
 }
 

@@ -266,17 +266,22 @@ func TestHistory_ColumnsFitTerminal(t *testing.T) {
 }
 
 func TestSendMultisigSigningProgressLayoutStable(t *testing.T) {
-	var wantLines int
+	var wantLines, wantContentLines int
 	for signed := 0; signed <= 2; signed++ {
 		m := newMultisigProgressSend(t, signed)
 		updated, _ := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 		view := updated.View()
 		assertFits(t, view, 80)
 		lines := requireLineCount(t, view)
+		send := updated.(SendModel)
+		_, content, _ := send.buildPSBTExportScrollable()
+		contentLines := strings.Count(content, "\n") + 1
 		if signed == 0 {
 			wantLines = lines
-		} else if lines != wantLines {
-			t.Fatalf("%d signatures: %d lines, want %d", signed, lines, wantLines)
+			wantContentLines = contentLines
+		} else if lines != wantLines || contentLines != wantContentLines {
+			t.Fatalf("%d signatures: view %d lines (want %d), content %d lines (want %d)",
+				signed, lines, wantLines, contentLines, wantContentLines)
 		}
 	}
 }

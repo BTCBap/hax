@@ -5,7 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
-- Multisig signing shows which cosigners have signed and who signs next.
+- Multisig signing shows who needs to sign next, and the cosigner list keeps a fixed height.
 
 ## [1.5.0] - 2026-10-31
 
