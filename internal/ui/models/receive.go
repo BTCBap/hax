@@ -27,9 +27,8 @@ type ReceiveModel struct {
 	firstUnusedIndex uint32
 	addressBalance   api.Satoshi // Balance of current address
 	generatingNew    bool
-	showCopied       bool
-	copiedTime       time.Time
-	err              error
+	copyStatus
+	err error
 
 	// Hardware wallet address verification
 	verify AddressVerifyView
@@ -246,7 +245,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 		// Check if copy message should be hidden (after 2 seconds)
 		if m.showCopied {
-			if time.Since(m.copiedTime) > 2*time.Second {
+			if m.expired(time.Now()) {
 				m.showCopied = false
 			} else {
 				needsAnimation = true // Keep animating to hide the message
@@ -335,8 +334,7 @@ func (m ReceiveModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			if m.selectedAddress != "" {
 				cmd, err := copyToClipboard(m.selectedAddress)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, m.animateTick(), cmd)
 				} else {
 					m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -370,7 +368,7 @@ func (m ReceiveModel) View() string {
 
 	// Copy status - inline with header (pastel green, matching theme)
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ COPIED!")
 	}
 
@@ -417,7 +415,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 	// Derivation path with index and status badge
 	pathLine := ""
 	if m.derivationPath != "" {
-		indexLabel := lipgloss.NewStyle().Width(12).
+		indexLabel := styles.FixedWidth(12).
 			Render(styles.DerivationIndexStyle.Render(fmt.Sprintf("Address #%d", m.currentIndex)))
 		pathLine = indexLabel + " " +
 			styles.DerivationPathStyle.Render(m.derivationPath)
@@ -437,7 +435,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 		statusBadge = styles.AddressUsedBadge.Render(" • USED")
 	}
 	// Reserve the badge column so it cannot re-center the path line.
-	statusBadge = lipgloss.NewStyle().Width(8).Render(statusBadge)
+	statusBadge = styles.FixedWidth(8).Render(statusBadge)
 
 	// Format address with the shared pastel layout.
 	coloredAddr := ui.FormatAddress(m.selectedAddress, 0)
@@ -462,11 +460,7 @@ func (m ReceiveModel) renderCombinedQRAndAddress() string {
 		balanceLine,
 	)
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.PastelOrange).
-		Padding(1, 2).
-		Render(content)
+	return styles.ReceiveAddressBoxStyle.Render(content)
 }
 
 func (m ReceiveModel) renderAnimatedHelp() string {

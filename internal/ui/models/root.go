@@ -412,12 +412,14 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				m.sendModel = NewSendModel(m.walletManager, state.Balance, state.UTXOs)
 			}
+			m.sendModel = applyExplorerURL(m.sendModel, m.explorerURLSetting())
 			isNewModel = true
 		case StateTransactionHistory:
 			if m.transactionHistoryModel == nil {
 				m.transactionHistoryModel = NewTransactionHistoryModel(m.walletManager)
 				isNewModel = true
 			}
+			m.transactionHistoryModel = applyExplorerURL(m.transactionHistoryModel, m.explorerURLSetting())
 		case StateAddresses:
 			m.addressesModel = NewAddressesModel(m.walletManager, m.configManager)
 			isNewModel = true
@@ -777,6 +779,38 @@ func (m *RootModel) refreshTheme() tea.Cmd {
 	update(&m.settingsModel)
 	update(&m.helpModel)
 	return tea.Batch(cmds...)
+}
+
+// applyExplorerURL sets the configured explorer template on a screen model.
+func applyExplorerURL(model screenModel, explorerURL string) screenModel {
+	switch m := model.(type) {
+	case SendModel:
+		m.explorerURL = explorerURL
+		return m
+	case *SendModel:
+		m.explorerURL = explorerURL
+		return m
+	case TransactionHistoryModel:
+		m.explorerURL = explorerURL
+		return m
+	case *TransactionHistoryModel:
+		m.explorerURL = explorerURL
+		return m
+	}
+	return model
+}
+
+// explorerURLSetting reads the configured block explorer template. Missing or
+// unreadable config falls back to the default.
+func (m RootModel) explorerURLSetting() string {
+	if m.configManager == nil {
+		return ""
+	}
+	cfg, err := m.configManager.Load()
+	if err != nil || cfg == nil {
+		return ""
+	}
+	return cfg.ExplorerURL
 }
 
 // persistStealth writes the preference to the config file when one exists.

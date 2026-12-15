@@ -252,13 +252,9 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 func (m *SendModel) handleRecipientList(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+		m.cursor = moveCursor(m.cursor, -1, len(m.recipients))
 	case "down", "j":
-		if m.cursor < len(m.recipients)-1 {
-			m.cursor++
-		}
+		m.cursor = moveCursor(m.cursor, 1, len(m.recipients))
 	case "d", "delete", "backspace":
 		// Delete selected recipient
 		if m.cursor < len(m.recipients) && len(m.recipients) > 1 {
@@ -347,13 +343,9 @@ func (m *SendModel) handleRecipientList(msg tea.KeyPressMsg) (screenModel, tea.C
 func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	switch msg.String() {
 	case "up", "k":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+		m.cursor = moveCursor(m.cursor, -1, len(m.utxos))
 	case "down", "j":
-		if m.cursor < len(m.utxos)-1 {
-			m.cursor++
-		}
+		m.cursor = moveCursor(m.cursor, 1, len(m.utxos))
 	case "space", "enter":
 		if m.sendAll {
 			m.forceSelectAllUTXOs()
@@ -384,6 +376,31 @@ func (m *SendModel) handleUTXOSelection(msg tea.KeyPressMsg) (screenModel, tea.C
 		for i := range m.utxoSelected {
 			m.utxoSelected[i] = false
 		}
+	case "f":
+		if m.sendAll {
+			return m, nil
+		}
+		if len(m.utxos) == 0 {
+			return m, nil
+		}
+		u := m.utxos[m.cursor]
+		if err := m.walletManager.SetUTXOFrozen(u.TxID, u.Vout, true); err != nil {
+			m.err = err
+			return m, nil
+		}
+		m.utxos = append(m.utxos[:m.cursor], m.utxos[m.cursor+1:]...)
+		if m.cursor < len(m.utxoSelected) {
+			m.utxoSelected = append(m.utxoSelected[:m.cursor], m.utxoSelected[m.cursor+1:]...)
+		}
+		m.frozenCount++
+		if m.cursor >= len(m.utxos) {
+			m.cursor = len(m.utxos) - 1
+		}
+		if m.cursor < 0 {
+			m.cursor = 0
+		}
+		m.err = nil
+
 	case "tab":
 		if m.sendAll {
 			m.forceSelectAllUTXOs()
@@ -780,9 +797,9 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.psbtSigsAdded = wallet.CountPSBTSigners(result.Packet)
 			m.estimatedFee = result.Fee
 			m.showURInput = false
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "imported"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "esc":
 			m.showURInput = false
@@ -833,8 +850,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			if m.psbtBase64 != "" {
 				cmd, err := copyToClipboard(m.psbtBase64)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					m.lastAction = "copied"
 					return m, tea.Batch(m.animateTick(), cmd)
 				} else {
@@ -906,9 +922,9 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			m.refreshInspection()
 			// Count unique signers in PSBT (not per-input signatures)
 			m.psbtSigsAdded = wallet.CountPSBTSigners(m.psbtResult.Packet)
-			m.showCopied = true
-			m.copiedTime = time.Now()
+			m.trigger(time.Now())
 			m.lastAction = "signed"
+			m.syncScrollViewport()
 			return m, m.animateTick()
 		case "b", "B":
 			// Broadcast (only if fully signed)
@@ -987,8 +1003,7 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			if m.rawHex != "" {
 				cmd, err := copyToClipboard(m.rawHex)
 				if err == nil || cmd != nil {
-					m.showCopied = true
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					return m, tea.Batch(m.animateTick(), cmd)
 				} else {
 					m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -1039,8 +1054,7 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		if m.txID != "" {
 			cmd, err := copyToClipboard(m.txID)
 			if err == nil || cmd != nil {
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "copied"
 				return m, tea.Batch(m.animateTick(), cmd)
 			} else {
@@ -1052,11 +1066,16 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 	case "u":
 		// Copy the full explorer link, even when the visible text is shortened.
 		if m.txID != "" {
-			url := wallet.ExplorerTxURL(walletNetwork(m.walletManager), m.txID)
+			url, ok := wallet.ExplorerTxURLWith(m.explorerURL, walletNetwork(m.walletManager), m.txID)
+			if !ok {
+				if m.explorerURL == "off" {
+					m.explorerStatus = explorerLinksOffStatus
+				}
+				return m, nil
+			}
 			cmd, err := copyToClipboard(url)
 			if err == nil || cmd != nil {
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.lastAction = "link"
 				return m, tea.Batch(m.animateTick(), cmd)
 			} else {
@@ -1066,9 +1085,13 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		return m, nil
 
 	case "enter":
-		// Open transaction in browser on mempool.space
+		// Open the transaction in the configured explorer.
 		if m.txID != "" {
-			_ = openTransactionInBrowser(walletNetwork(m.walletManager), m.txID)
+			if m.explorerURL == "off" {
+				m.explorerStatus = explorerLinksOffStatus
+				return m, nil
+			}
+			_ = openTransactionInBrowser(m.explorerURL, walletNetwork(m.walletManager), m.txID)
 		}
 		return m, nil
 

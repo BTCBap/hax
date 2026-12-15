@@ -373,6 +373,7 @@ func (m SendModel) viewUTXOSelection() string {
 		styles.HK("space/enter", "toggle"),
 		styles.HK("a", "all"),
 		styles.HK("n", "none"),
+		styles.HK("f", "freeze"),
 		styles.HK("esc", "back"),
 	)
 	if m.sendAll {
@@ -732,6 +733,7 @@ func (m SendModel) buildReviewScrollable() (string, string, string) {
 	}
 
 	feeSection := styles.BoxStyle.Width(boxWidth + 2).Render(strings.Join(feeRows, "\n"))
+	privacySection := m.buildPrivacySection(boxWidth)
 
 	reviewWarnings := m.buildReviewWarnings(totalRecipientAmount, displayFee, txVSize)
 	warningSection := ""
@@ -778,6 +780,9 @@ func (m SendModel) buildReviewScrollable() (string, string, string) {
 		sections = append(sections, inputsSection)
 	}
 	sections = append(sections, outputsSection, feeSection)
+	if privacySection != "" {
+		sections = append(sections, privacySection)
+	}
 	if warningSection != "" {
 		sections = append(sections, warningSection)
 	}
@@ -859,10 +864,12 @@ func (m SendModel) viewComplete() string {
 	if completeBoxWidth < 40 {
 		completeBoxWidth = 40
 	}
-	explorerURL := wallet.ExplorerTxURL(walletNetwork(m.walletManager), m.txID)
+	explorerURL, explorerOK := wallet.ExplorerTxURLWith(m.explorerURL, walletNetwork(m.walletManager), m.txID)
 	// On wide terminals let the card grow enough to show the whole URL.
-	if needed := lipgloss.Width(explorerURL) + 4; needed > completeBoxWidth && needed <= m.width-4 {
-		completeBoxWidth = needed
+	if explorerOK {
+		if needed := lipgloss.Width(explorerURL) + 4; needed > completeBoxWidth && needed <= m.width-4 {
+			completeBoxWidth = needed
+		}
 	}
 	// Outer width minus border and horizontal padding.
 	contentWidth := completeBoxWidth - 4
@@ -910,7 +917,7 @@ func (m SendModel) viewComplete() string {
 
 	// Show "copied" indicator if transaction ID was just copied
 	copiedIndicator := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		if m.lastAction == "link" {
 			copiedIndicator = "\n" + styles.SuccessText.Render("✓ link copied")
 		} else {
@@ -920,7 +927,19 @@ func (m SendModel) viewComplete() string {
 
 	// Keep the URL on one line. The visible text is shortened when it does not
 	// fit, but the hyperlink target and the u copy payload stay the full URL.
-	link := styles.Hyperlink(explorerURL, styles.FitURL(explorerURL, contentWidth))
+	// When links are off, keep one dim placeholder line so the layout stays put.
+	link := ""
+	if explorerOK {
+		link = styles.Hyperlink(explorerURL, styles.FitURL(explorerURL, contentWidth))
+	} else if m.explorerURL == "off" {
+		if m.explorerStatus != "" {
+			link = styles.WarningText.Render(m.explorerStatus)
+		} else {
+			link = styles.DimText.Render("Explorer link disabled")
+		}
+	} else {
+		link = styles.DimText.Render("Explorer link unavailable")
+	}
 	info := styles.InfoBoxStyle.Width(completeBoxWidth + 2).Render(
 		"🔍 Track your transaction:\n\n" + link)
 

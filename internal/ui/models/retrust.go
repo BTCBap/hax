@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/ui/styles"
@@ -58,8 +57,7 @@ func (m MainDashboardModel) renderRetrustPanel(state wallet.WalletStateSnapshot)
 	if width < 30 {
 		width = 30
 	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.ErrorText.GetForeground()).Padding(0, 1).Width(width)
+	box := styles.RetrustBoxStyle.Width(width)
 
 	if pe := m.retrustPrompt; pe != nil {
 		body := styles.ErrorText.Render("Trust the new key for "+pe.Server+"?") + "\n\n" +
