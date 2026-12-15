@@ -787,53 +787,7 @@ func (b *RPCBackend) parseVerboseTransaction(data json.RawMessage) (*api.Transac
 // populateInputValuesAndFee fetches previous transactions to populate input values and calculate fee.
 // Only needed when Core doesn't provide fee/prevout (versions before 25.0).
 func (b *RPCBackend) populateInputValuesAndFee(tx *api.Transaction) {
-	if len(tx.Vin) == 0 {
-		return
-	}
-	// Skip coinbase
-	if tx.Vin[0].TxID == "0000000000000000000000000000000000000000000000000000000000000000" {
-		return
-	}
-
-	var totalInput api.Satoshi
-	var totalOutput api.Satoshi
-	txCache := make(map[string]*api.Transaction)
-
-	for i := range tx.Vin {
-		vin := &tx.Vin[i]
-		if vin.Prevout != nil {
-			totalInput += vin.Prevout.Value
-			continue
-		}
-
-		prevTx, ok := txCache[vin.TxID]
-		if !ok {
-			var err error
-			prevTx, err = b.GetTransaction(vin.TxID)
-			if err != nil {
-				continue
-			}
-			txCache[vin.TxID] = prevTx
-		}
-
-		if int(vin.Vout) < len(prevTx.Vout) {
-			prevOut := &prevTx.Vout[vin.Vout]
-			vin.Prevout = &api.Vout{
-				ScriptpubkeyType:    prevOut.ScriptpubkeyType,
-				ScriptpubkeyAddress: prevOut.ScriptpubkeyAddress,
-				Value:               prevOut.Value,
-			}
-			totalInput += prevOut.Value
-		}
-	}
-
-	for _, vout := range tx.Vout {
-		totalOutput += vout.Value
-	}
-
-	if totalInput > 0 && tx.Fee == 0 {
-		tx.Fee = totalInput - totalOutput
-	}
+	populatePrevoutsAndFee(tx, b.GetTransaction, prevoutOptions{skipExistingPrevout: true})
 }
 
 // getBlockHeight returns the height for a given block hash

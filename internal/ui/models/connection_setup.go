@@ -822,9 +822,9 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	if m.customServer {
 		menu += "\n"
 		menu += styles.InputLabelStyle.Render("Host: ") +
-			lipgloss.NewStyle().Width(33).Render(m.hostInput.View()) + "\n"
+			styles.FixedWidth(33).Render(m.hostInput.View()) + "\n"
 		menu += styles.InputLabelStyle.Render("Port: ") +
-			lipgloss.NewStyle().Width(13).Render(m.portInput.View()) + "\n"
+			styles.FixedWidth(13).Render(m.portInput.View()) + "\n"
 		// SSL toggle
 		sslToggle := "[ ] Use SSL/TLS"
 		if m.useSSL {
@@ -845,7 +845,7 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	menu += styles.InputLabelStyle.Render("  ") + torToggle + "\n"
 	if m.useTor {
 		menu += styles.InputLabelStyle.Render("  SOCKS5 Port: ") +
-			lipgloss.NewStyle().Width(13).Render(m.torPortInput.View()) + "\n"
+			styles.FixedWidth(13).Render(m.torPortInput.View()) + "\n"
 	}
 
 	items := []styles.HelpItem{
@@ -877,7 +877,7 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	if m.width > 0 && helpWidth > m.width {
 		helpWidth = m.width
 	}
-	help := lipgloss.NewStyle().Width(helpWidth).Render(styles.RenderHelp(items...))
+	help := styles.FixedWidth(helpWidth).Render(styles.RenderHelp(items...))
 
 	return styles.CenterHorizontal(title+"\n"+subtitle+menu+"\n"+help, m.width)
 }
@@ -888,15 +888,15 @@ func (m ConnectionSetupModel) viewConfigureRPC() string {
 
 	form := "\n"
 	form += styles.InputLabelStyle.Render("Host:     ") +
-		lipgloss.NewStyle().Width(33).Render(m.hostInput.View()) + "\n"
+		styles.FixedWidth(33).Render(m.hostInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Port:     ") +
-		lipgloss.NewStyle().Width(13).Render(m.portInput.View()) + "\n"
+		styles.FixedWidth(13).Render(m.portInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Username: ") +
-		lipgloss.NewStyle().Width(23).Render(m.userInput.View()) + "\n"
+		styles.FixedWidth(23).Render(m.userInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Password: ") +
-		lipgloss.NewStyle().Width(23).Render(m.passInput.View()) + "\n"
+		styles.FixedWidth(23).Render(m.passInput.View()) + "\n"
 	form += styles.InputLabelStyle.Render("Cookie file: ") +
-		lipgloss.NewStyle().Width(33).Render(m.cookieInput.View()) + "\n"
+		styles.FixedWidth(33).Render(m.cookieInput.View()) + "\n"
 
 	help := styles.RenderHelp(
 		styles.HK("tab", "next field"),
@@ -943,7 +943,7 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 		lipgloss.Width(styles.SuccessText.Render("✓ Connected! Press Enter to continue")),
 		lipgloss.Width(styles.ErrorText.Render("✗ Connection failed - Press Enter to retry")),
 	)
-	button = lipgloss.NewStyle().Width(buttonWidth).Render(button)
+	button = styles.FixedWidth(buttonWidth).Render(button)
 
 	// Server info section (shown after successful connection)
 	var serverInfoBody string
@@ -975,7 +975,7 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 		lipgloss.Width(styles.RenderHelp(styles.HK("enter", "continue"), styles.HK("esc", "back"))),
 		lipgloss.Width(styles.RenderHelp(styles.HK("enter", "retry"), styles.HK("esc", "back"))),
 	)
-	help = lipgloss.NewStyle().Width(helpWidth).Render(help)
+	help = styles.FixedWidth(helpWidth).Render(help)
 
 	// Keep the success details from widening the centered block.
 	serverInfo := ""
