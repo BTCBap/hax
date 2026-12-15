@@ -1196,6 +1196,9 @@ func TestAddressesSignLayoutStable(t *testing.T) {
 			}
 			assertWithinTerminal(t, noticeView, size.w, size.h)
 		})
+	}
+}
+
 // The spent-from attribution must stay inside the fixed detail reserve.
 func TestTxFlowSpentFromLayoutStable(t *testing.T) {
 	var wantLines int
