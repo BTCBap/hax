@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/BTCBap/hax/internal/ur"
@@ -49,9 +50,83 @@ func looksLikePSBTText(s string) bool {
 		strings.HasPrefix(lower, "ur:psbt/")
 }
 
+// maxPastedURParts bounds how many UR parts a single paste may contain so a
+// hostile paste cannot allocate an unbounded part slice. Matching the
+// decoder's mixed-part cap keeps legitimate fountain streams accepted.
+const maxPastedURParts = 1024
+
+// splitPSBTURParts splits whitespace-separated UR parts before whitespace is
+// stripped, so several pasted parts are not glued together. A new part starts
+// at each token beginning with "ur:"; other tokens are treated as wrapped
+// continuations of the current part. It returns nil when the text does not
+// start with UR or has more than maxPastedURParts parts.
+func splitPSBTURParts(text string) []string {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(strings.ToLower(trimmed), "ur:") {
+		return nil
+	}
+	var parts []string
+	var cur strings.Builder
+	for i := 0; i < len(trimmed); {
+		for i < len(trimmed) {
+			r, size := utf8.DecodeRuneInString(trimmed[i:])
+			if !unicode.IsSpace(r) {
+				break
+			}
+			i += size
+		}
+		if i >= len(trimmed) {
+			break
+		}
+		start := i
+		for i < len(trimmed) {
+			r, size := utf8.DecodeRuneInString(trimmed[i:])
+			if unicode.IsSpace(r) {
+				break
+			}
+			i += size
+		}
+		token := trimmed[start:i]
+		if cur.Len() > 0 && strings.HasPrefix(strings.ToLower(token), "ur:") {
+			parts = append(parts, cur.String())
+			cur.Reset()
+			if len(parts) >= maxPastedURParts {
+				return nil
+			}
+		}
+		cur.WriteString(token)
+	}
+	if cur.Len() > 0 {
+		parts = append(parts, cur.String())
+	}
+	if len(parts) == 0 || len(parts) > maxPastedURParts {
+		return nil
+	}
+	return parts
+}
+
 // decodePSBTText normalizes pasted PSBT text to base64. It accepts base64,
-// hex, and ur:crypto-psbt (or ur:psbt) encodings, with or without whitespace.
+// hex, single-part ur:crypto-psbt (or ur:psbt), and whitespace-separated
+// multi-part UR strings.
 func decodePSBTText(s string) (string, error) {
+	if len(s) > maxPastedPSBTLen {
+		return "", errors.New("PSBT is too large")
+	}
+	if parts := splitPSBTURParts(s); parts != nil {
+		total := 0
+		for _, part := range parts {
+			total += len(stripPSBTWhitespace(part))
+			if total > maxPastedPSBTLen {
+				return "", errors.New("PSBT is too large")
+			}
+		}
+		psbtBytes, err := ur.DecodePSBTParts(parts)
+		if err != nil {
+			return "", errors.New(errNotPSBT)
+		}
+		return base64.StdEncoding.EncodeToString(psbtBytes), nil
+	}
+
 	clean := stripPSBTWhitespace(s)
 	if clean == "" {
 		return "", errors.New("no PSBT found in pasted text")

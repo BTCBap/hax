@@ -977,13 +977,27 @@ func (m SendModel) viewURInput() string {
 
 	hint := styles.DimText.Render("(base64, hex or ur:crypto-psbt/...)")
 
+	// Reserved status line: always present so partial multi-part progress does
+	// not shift the input or help rows.
+	status := ""
+	if m.urDecoder != nil && !m.urDecoder.Complete() && m.urDecoder.PartsReceived() > 0 {
+		percent := int(m.urDecoder.Progress() * 100)
+		if percent < 0 {
+			percent = 0
+		} else if percent > 100 {
+			percent = 100
+		}
+		status = styles.HighlightText.Render(
+			fmt.Sprintf("Parts: %d received · %d%%", m.urDecoder.PartsReceived(), percent))
+	}
+
 	help := styles.RenderHelp(
 		styles.HK("enter", "import"),
 		styles.HK("esc", "cancel"),
 	)
 
 	return header + "\n" + subtitle + "\n\n" +
-		hint + "\n\n" +
+		hint + "\n" + status + "\n\n" +
 		m.urInput.View() + "\n\n" +
 		help
 }

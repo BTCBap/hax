@@ -1,6 +1,8 @@
 package models
 
 import (
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -10,9 +12,81 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/BTCBap/hax/internal/api"
+	"github.com/BTCBap/hax/internal/ur"
 	"github.com/BTCBap/hax/internal/wallet"
 	"github.com/atotto/clipboard"
 )
+
+// receiveURParts feeds UR parts into the model's decoder, completing the
+// import when the message finishes. It returns nil error with the box still
+// open when more parts are needed.
+func (m *SendModel) receiveURParts(parts []string) (tea.Cmd, error) {
+	if len(parts) == 0 {
+		return nil, errors.New(errNotPSBT)
+	}
+	total := 0
+	for _, part := range parts {
+		total += len(part)
+	}
+	if total > maxPastedPSBTLen || m.urInputBytes+total > maxPastedPSBTLen {
+		return nil, errors.New("PSBT is too large")
+	}
+	if m.urDecoder == nil {
+		m.urDecoder = ur.NewDecoder()
+	}
+	for _, part := range parts {
+		m.urInputBytes += len(part)
+		if err := m.urDecoder.Receive(part); err != nil {
+			return nil, errors.New(errNotPSBT)
+		}
+	}
+	if !m.urDecoder.Complete() {
+		return nil, nil
+	}
+	urType, cborData, err := m.urDecoder.Result()
+	if err != nil {
+		return nil, errors.New(errNotPSBT)
+	}
+	psbtBytes, err := ur.DecodePSBTPayload(urType, cborData)
+	if err != nil {
+		return nil, errors.New(errNotPSBT)
+	}
+	b64 := base64.StdEncoding.EncodeToString(psbtBytes)
+	if m.walletManager == nil {
+		return nil, fmt.Errorf("PSBT import failed: wallet is not available")
+	}
+	result, err := m.walletManager.ImportPSBTFromBase64(b64)
+	if err != nil {
+		return nil, fmt.Errorf("PSBT import failed: %v", err)
+	}
+	return m.applyImportedPSBT(b64, result), nil
+}
+
+// failURInput records a decode or import error and discards accumulated UR
+// decoder state so the next open starts clean.
+func (m *SendModel) failURInput(err error) {
+	m.psbtExportErr = err
+	m.showURInput = false
+	m.urDecoder = nil
+	m.urInputBytes = 0
+	m.urInput.SetValue("")
+}
+
+// applyImportedPSBT moves a synchronously imported PSBT into the send state
+// and returns the animation command, matching the existing import path.
+func (m *SendModel) applyImportedPSBT(b64 string, result *wallet.PSBTResult) tea.Cmd {
+	m.psbtBase64 = b64
+	m.setImportedPSBTResult(result)
+	m.psbtSigsAdded = wallet.CountPSBTSigners(result.Packet)
+	m.estimatedFee = result.Fee
+	m.showURInput = false
+	m.urDecoder = nil
+	m.urInputBytes = 0
+	m.trigger(time.Now())
+	m.lastAction = "imported"
+	m.syncScrollViewport()
+	return m.animateTick()
+}
 
 // handleTxFlowKey drives the transaction visualizer; esc/q returns to the
 // screen that opened it without touching that screen's state.
@@ -779,6 +853,18 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 			if urStr == "" {
 				return m, nil
 			}
+			if parts := splitPSBTURParts(urStr); parts != nil {
+				cmd, err := m.receiveURParts(parts)
+				if err != nil {
+					m.failURInput(err)
+					return m, nil
+				}
+				if m.showURInput {
+					m.urInput.SetValue("")
+					return m, nil
+				}
+				return m, cmd
+			}
 			b64, err := decodePSBTText(urStr)
 			if err != nil {
 				m.psbtExportErr = err
@@ -786,23 +872,22 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 				return m, nil
 			}
 			// Import the decoded PSBT
+			if m.walletManager == nil {
+				m.psbtExportErr = fmt.Errorf("PSBT import failed: wallet is not available")
+				m.showURInput = false
+				return m, nil
+			}
 			result, err := m.walletManager.ImportPSBTFromBase64(b64)
 			if err != nil {
 				m.psbtExportErr = fmt.Errorf("PSBT import failed: %v", err)
 				m.showURInput = false
 				return m, nil
 			}
-			m.psbtBase64 = b64
-			m.setImportedPSBTResult(result)
-			m.psbtSigsAdded = wallet.CountPSBTSigners(result.Packet)
-			m.estimatedFee = result.Fee
-			m.showURInput = false
-			m.trigger(time.Now())
-			m.lastAction = "imported"
-			m.syncScrollViewport()
-			return m, m.animateTick()
+			return m, m.applyImportedPSBT(b64, result)
 		case "esc":
 			m.showURInput = false
+			m.urDecoder = nil
+			m.urInputBytes = 0
 			return m, nil
 		default:
 			var urCmd tea.Cmd
@@ -964,6 +1049,8 @@ func (m *SendModel) handleReview(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		case "u", "U":
 			// Paste a signed PSBT (base64, hex or UR) from a hardware wallet
 			m.showURInput = true
+			m.urDecoder = nil
+			m.urInputBytes = 0
 			m.urInput = newTextInput()
 			m.urInput.Placeholder = "cHNidP8… or ur:crypto-psbt/…"
 			m.urInput.SetWidth(60)

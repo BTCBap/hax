@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/ui/styles"
+	"github.com/BTCBap/hax/internal/ur"
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
@@ -191,8 +192,10 @@ type SendModel struct {
 	qrCache          *qrCodeCache
 
 	// UR paste import state
-	showURInput bool            // Whether showing UR paste input
-	urInput     textinput.Model // Text input for pasting UR string
+	showURInput  bool            // Whether showing UR paste input
+	urInput      textinput.Model // Text input for pasting UR string
+	urDecoder    *ur.Decoder     // Accumulates multi-part UR parts across pastes
+	urInputBytes int             // Total UR characters accepted since opening
 
 	// UI state
 	loading bool
@@ -843,6 +846,20 @@ func (m SendModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			m.fileInputFromBrowser = false
 			cmds = append(cmds, pasteCmd)
 		case m.showURInput:
+			if parts := splitPSBTURParts(msg.Content); len(parts) > 1 {
+				pasteCmd, err := m.receiveURParts(parts)
+				if err != nil {
+					m.failURInput(err)
+					return m, nil
+				}
+				if m.showURInput {
+					m.urInput.SetValue("")
+				}
+				if pasteCmd != nil {
+					cmds = append(cmds, pasteCmd)
+				}
+				break
+			}
 			m.urInput, cmd = m.urInput.Update(tea.PasteMsg{Content: stripPSBTWhitespace(msg.Content)})
 		case m.showFileInput:
 			m.psbtFileInput, cmd = m.psbtFileInput.Update(msg)

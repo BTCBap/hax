@@ -371,3 +371,51 @@ func TestEncoderSegments(t *testing.T) {
 		t.Fatalf("nil Segments() = %d, want 0", got)
 	}
 }
+
+func TestDecodePSBTPayload(t *testing.T) {
+	raw := make([]byte, 300)
+	for i := range raw {
+		raw[i] = byte(i * 7)
+	}
+	encoder, err := EncodePSBTMultiPart(raw, 80)
+	if err != nil {
+		t.Fatalf("EncodePSBTMultiPart: %v", err)
+	}
+	decoder := NewDecoder()
+	for i := 0; i < 100 && !decoder.Complete(); i++ {
+		part := encoder.NextPart()
+		if part == "" {
+			break
+		}
+		if err := decoder.Receive(part); err != nil {
+			t.Fatalf("Receive: %v", err)
+		}
+	}
+	if !decoder.Complete() {
+		t.Fatal("decoder did not complete")
+	}
+	urType, cborData, err := decoder.Result()
+	if err != nil {
+		t.Fatalf("Result: %v", err)
+	}
+	got, err := DecodePSBTPayload(urType, cborData)
+	if err != nil {
+		t.Fatalf("DecodePSBTPayload: %v", err)
+	}
+	if !bytes.Equal(got, raw) {
+		t.Fatal("decoded PSBT payload differs")
+	}
+	got, err = DecodePSBTPayload("psbt", cborData)
+	if err != nil {
+		t.Fatalf("legacy psbt type: %v", err)
+	}
+	if !bytes.Equal(got, raw) {
+		t.Fatal("legacy decoded PSBT payload differs")
+	}
+	if _, err := DecodePSBTPayload("bytes", cborData); err == nil {
+		t.Fatal("expected error for non-PSBT UR type")
+	}
+	if _, err := DecodePSBTPayload("crypto-psbt", []byte{0x01}); err == nil {
+		t.Fatal("expected error for non-bytes CBOR payload")
+	}
+}

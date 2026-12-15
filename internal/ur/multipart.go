@@ -298,6 +298,12 @@ func DecodePSBTParts(parts []string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("UR decode: %w", err)
 	}
+	return DecodePSBTPayload(urType, cborData)
+}
+
+// DecodePSBTPayload extracts raw PSBT bytes from a completed UR result whose
+// type is crypto-psbt or psbt and whose CBOR payload is a byte string.
+func DecodePSBTPayload(urType string, cborData []byte) ([]byte, error) {
 	if urType != "crypto-psbt" && urType != "psbt" {
 		return nil, fmt.Errorf("UR type %q is not a PSBT", urType)
 	}
