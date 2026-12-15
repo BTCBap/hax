@@ -146,15 +146,16 @@ type UTXOsModel struct {
 	labelInput textinput.Model
 
 	// Copy notification
-	showCopied bool
-	copiedTime time.Time
-	copyMsg    string
+	copyStatus
+	copyMsg string
 
 	// Screen visibility
 	isActive bool
 
 	// stealth hides coin values.
 	stealth bool
+
+	displayUnit wallet.DisplayUnit
 }
 
 // UTXOsInitMsg triggers initial load
@@ -173,6 +174,7 @@ func NewUTXOsModel(walletManager WalletService, configManager *config.ConfigMana
 		itemsPerPage:  12,
 		labelInput:    labelInput,
 		isActive:      true,
+		displayUnit:   loadDisplayUnit(configManager),
 	}
 }
 
@@ -201,6 +203,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
 		m.utxos = state.UTXOs
 		m.sortAndUpdateTable()
@@ -218,7 +221,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.sortAndUpdateTable()
 
 	case TickMsg:
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 		if m.showCopied {
@@ -284,9 +287,8 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				outpoint := fmt.Sprintf("%s:%d", utxo.TxID, utxo.Vout)
 				cmd, err := copyToClipboard(outpoint)
 				if err == nil || cmd != nil {
-					m.showCopied = true
 					m.copyMsg = "OUTPOINT COPIED!"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 						return TickMsg(t)
 					}))
@@ -320,8 +322,7 @@ func (m UTXOsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				if frozen {
 					m.copyMsg = "COIN FROZEN"
 				}
-				m.showCopied = true
-				m.copiedTime = time.Now()
+				m.trigger(time.Now())
 				m.sortAndUpdateTable()
 				cmds = append(cmds, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 					return TickMsg(t)
@@ -537,19 +538,10 @@ func (m UTXOsModel) changeAddresses() map[string]bool {
 }
 
 func (m UTXOsModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 func (m UTXOsModel) headerTitle(sortKey utxoSortKey, title string) string {
@@ -563,7 +555,7 @@ func (m UTXOsModel) headerTitle(sortKey utxoSortKey, title string) string {
 }
 
 func (m UTXOsModel) renderHeader(cols utxoColumns) string {
-	headerStyle := lipgloss.NewStyle().Foreground(styles.BitcoinGold).Bold(true)
+	headerStyle := styles.SectionTitleStyle
 	cells := []string{
 		padCell("", cols.marker),
 		padLeftCell(m.headerTitle(utxoSortValue, "Value"), cols.value),
@@ -739,7 +731,7 @@ func (m UTXOsModel) View() string {
 
 	// Copy status badge
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ "+m.copyMsg)
 	}
 

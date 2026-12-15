@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// fakeElectrumRPCError is an Electrum JSON-RPC error response.
+type fakeElectrumRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
 // fakeElectrum is a minimal TCP Electrum server. Each accepted connection
 // answers server.version, server.ping, headers and scripthash subscribe.
 type fakeElectrum struct {
@@ -22,6 +28,18 @@ type fakeElectrum struct {
 	mu      sync.Mutex
 	conns   []net.Conn
 	silence atomic.Bool // stop answering (but keep the socket open)
+
+	reqMu   sync.Mutex
+	counts  map[string]int
+	handler func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)
+}
+
+// setHandler installs a custom method handler. Returning handled=false falls
+// back to the built-in responses.
+func (f *fakeElectrum) setHandler(fn func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool)) {
+	f.reqMu.Lock()
+	f.handler = fn
+	f.reqMu.Unlock()
 }
 
 func newFakeElectrum(t *testing.T) *fakeElectrum {
@@ -30,7 +48,7 @@ func newFakeElectrum(t *testing.T) *fakeElectrum {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeElectrum{l: l}
+	f := &fakeElectrum{l: l, counts: make(map[string]int)}
 	f.tip.Store(100)
 	f.status.Store("s1")
 	go f.serve()
@@ -69,19 +87,38 @@ func (f *fakeElectrum) handle(c net.Conn) {
 		if f.silence.Load() {
 			continue
 		}
-		var result interface{}
-		switch req.Method {
-		case "server.version":
-			result = []string{"fake 1.0", "1.4"}
-		case "server.ping":
-			f.pings.Add(1)
-			result = nil
-		case "blockchain.headers.subscribe":
-			result = map[string]interface{}{"height": f.tip.Load(), "hex": ""}
-		case "blockchain.scripthash.subscribe":
-			result = f.status.Load().(string)
+		f.reqMu.Lock()
+		if f.counts == nil {
+			f.counts = make(map[string]int)
 		}
-		out, _ := json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		f.counts[req.Method]++
+		handler := f.handler
+		f.reqMu.Unlock()
+		var result interface{}
+		var rpcErr *fakeElectrumRPCError
+		handled := false
+		if handler != nil {
+			result, rpcErr, handled = handler(req.Method, req.Params)
+		}
+		if !handled {
+			switch req.Method {
+			case "server.version":
+				result = []string{"fake 1.0", "1.4"}
+			case "server.ping":
+				f.pings.Add(1)
+				result = nil
+			case "blockchain.headers.subscribe":
+				result = map[string]interface{}{"height": f.tip.Load(), "hex": ""}
+			case "blockchain.scripthash.subscribe":
+				result = f.status.Load().(string)
+			}
+		}
+		var out []byte
+		if rpcErr != nil {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "error": rpcErr})
+		} else {
+			out, _ = json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": req.ID, "result": result})
+		}
 		_, _ = c.Write(append(out, '\n'))
 	}
 }
@@ -95,12 +132,55 @@ func (f *fakeElectrum) dropAll() {
 	f.conns = nil
 }
 
+// setResponder adapts a handler returning a JSON error object onto setHandler.
+func (f *fakeElectrum) setResponder(fn func(method string, params []interface{}) (interface{}, map[string]interface{}, bool)) {
+	if fn == nil {
+		f.setHandler(nil)
+		return
+	}
+	f.setHandler(func(method string, params []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
+		result, errObj, handled := fn(method, params)
+		if errObj == nil {
+			return result, nil, handled
+		}
+		rpcErr := &fakeElectrumRPCError{}
+		if code, ok := errObj["code"].(int); ok {
+			rpcErr.Code = code
+		}
+		if msg, ok := errObj["message"].(string); ok {
+			rpcErr.Message = msg
+		}
+		return nil, rpcErr, handled
+	})
+}
+
+func (f *fakeElectrum) requestCounts() map[string]int {
+	f.reqMu.Lock()
+	defer f.reqMu.Unlock()
+	out := make(map[string]int, len(f.counts))
+	for k, v := range f.counts {
+		out[k] = v
+	}
+	return out
+}
+
+func (f *fakeElectrum) resetCounts() {
+	f.reqMu.Lock()
+	f.counts = make(map[string]int)
+	f.reqMu.Unlock()
+}
+
 func (f *fakeElectrum) backend(t *testing.T) *ElectrumBackend {
+	t.Helper()
+	return f.backendForNetwork(t, "testnet4")
+}
+
+func (f *fakeElectrum) backendForNetwork(t *testing.T, network string) *ElectrumBackend {
 	t.Helper()
 	host, port, _ := net.SplitHostPort(f.l.Addr().String())
 	p, _ := strconv.Atoi(port)
 	b, err := NewElectrumBackend(&BackendConfig{
-		Type: BackendTypeElectrum, Network: "testnet4",
+		Type: BackendTypeElectrum, Network: network,
 		Electrum: &ElectrumConfig{Host: host, Port: p},
 	})
 	if err != nil {

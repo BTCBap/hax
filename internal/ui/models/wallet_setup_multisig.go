@@ -84,7 +84,7 @@ func (m WalletSetupModel) viewMultisigChooseType() string {
 	menuContent += "\n"
 	if m.showMultisigCustomPath {
 		pathBox := styles.BoldText.Render("Derivation Path") + "\n" +
-			lipgloss.NewStyle().Width(33).Render(m.customPathInput.View())
+			styles.FixedWidth(33).Render(m.customPathInput.View())
 		errorLine := ""
 		if m.err != nil {
 			errorLine = lipgloss.NewStyle().MaxWidth(lipgloss.Width(menuContent)).
@@ -335,7 +335,7 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 			"Paste the BIP48 xpub from the cosigner's wallet.\n" +
 				"Just the tpub is fine, or with key origin: [fingerprint/48h/...]tpub...")
 		inputSection = inputLabel + " (xpub)\n" + info + "\n" +
-			lipgloss.NewStyle().Width(63).Render(m.multisigCurrentXpub.View())
+			styles.FixedWidth(63).Render(m.multisigCurrentXpub.View())
 	case 1:
 		// Seed mode
 		derivInfo := "The BIP48 xpub will be derived automatically."
@@ -345,7 +345,7 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 		info := styles.DimText.Render(
 			"Enter the cosigner's seed phrase (12 or 24 words).\n" + derivInfo)
 		inputSection = inputLabel + " (seed phrase)\n" + info + "\n" +
-			lipgloss.NewStyle().Width(63).Render(m.multisigCosignerSeed.View())
+			styles.FixedWidth(63).Render(m.multisigCosignerSeed.View())
 	case 2:
 		// Hardware wallet mode
 		derivInfo := "The BIP48 xpub will be retrieved from the device."
@@ -390,42 +390,19 @@ func (m WalletSetupModel) viewMultisigEnterCosigners() string {
 }
 
 func (m WalletSetupModel) viewHWIDeviceSelection() string {
-	title := styles.TitleStyle.Render("🔌 Select Hardware Wallet")
-	subtitle := styles.SubtitleStyle.Render("Choose device to get xpub from")
-
-	var content strings.Builder
-
-	if m.hwiLoading {
-		content.WriteString(m.spinner.View() + " Detecting hardware wallets...\n")
-	} else if m.hwiError != nil {
-		content.WriteString(styles.RenderErrorBox("⚠ "+m.hwiError.Error(), panelContentWidth(m.width)) + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(hwiErrorHints(m.hwiError)))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else if len(m.hwiDevices) == 0 {
-		content.WriteString(styles.DimText.Render("No hardware wallets detected.") + "\n\n")
-		content.WriteString(renderHWITroubleshootingHints(wallet.DeviceConnectionHints()))
-		content.WriteString(styles.DimText.Render("Press 'r' to retry or 'esc' to go back.") + "\n")
-	} else {
-		content.WriteString(styles.NormalText.Render("Connected devices:") + "\n\n")
-		content.WriteString(renderDeviceMenuFit(hardwareDeviceChoices(m.hwiDevices),
-			m.selectedHWDevice, panelContentWidth(m.width)))
-	}
-
-	instructions := styles.DimText.Render(
-		"\nThe device will display the xpub derivation.\n" +
-			"Confirm on your hardware wallet if prompted.")
-
-	help := styles.RenderHelp(
-		styles.HK("↑/↓", "select"),
-		styles.HK("enter", "get xpub"),
-		styles.HK("r", "retry"),
-		styles.HK("esc", "back"),
+	return renderHWIDevicePanel(
+		"🔌 Select Hardware Wallet",
+		"Choose device to get xpub from",
+		"\nThe device will display the xpub derivation.\n"+
+			"Confirm on your hardware wallet if prompted.",
+		"get xpub",
+		m.hwiLoading,
+		m.spinner,
+		m.hwiError,
+		m.hwiDevices,
+		m.selectedHWDevice,
+		m.width, m.height,
 	)
-
-	return centeredPanel(title+"\n"+subtitle+"\n\n"+
-		content.String()+
-		instructions+"\n\n"+
-		help, m.width, m.height)
 }
 
 func (m WalletSetupModel) handleMultisigEnterCosigners(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
@@ -679,20 +656,8 @@ func (m WalletSetupModel) handleMultisigReview(msg tea.KeyPressMsg) (screenModel
 	case "esc":
 		m.scrollOffset = 0
 		m.step = m.getPreviousStep()
-	case "up", "k":
-		m.scrollOffset -= 3
-		if m.scrollOffset < 0 {
-			m.scrollOffset = 0
-		}
-	case "down", "j":
-		m.scrollOffset += 3
-	case "pgup":
-		m.scrollOffset -= m.height / 2
-		if m.scrollOffset < 0 {
-			m.scrollOffset = 0
-		}
-	case "pgdown":
-		m.scrollOffset += m.height / 2
+	case "up", "k", "down", "j", "pgup", "pgdown":
+		handleScrollKey(msg.String(), &m.scrollOffset, m.height)
 	}
 	return m, nil
 }

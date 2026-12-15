@@ -59,6 +59,12 @@ type MainDashboardModel struct {
 
 	// stealth hides balances and amounts.
 	stealth bool
+
+	// Cached sorted recent transactions (at most the 4 shown) and total count.
+	recentTxs     []api.Transaction
+	recentTxTotal int
+
+	displayUnit wallet.DisplayUnit
 }
 
 // BalanceMsg is sent when balance is fetched
@@ -71,7 +77,7 @@ type BalanceMsg struct {
 type RefreshBalanceMsg struct{}
 
 func NewMainDashboardModel(walletManager WalletService, configManager *config.ConfigManager) MainDashboardModel {
-	return MainDashboardModel{
+	m := MainDashboardModel{
 		walletManager: walletManager,
 		configManager: configManager,
 		loading:       true,
@@ -80,7 +86,39 @@ func NewMainDashboardModel(walletManager WalletService, configManager *config.Co
 		// Menu cursor spring: low stiffness + low damping = visible, bouncy glide
 		cursorSpring: harmonica.NewSpring(harmonica.FPS(30), 3.5, 0.5),
 		isActive:     true,
+		displayUnit:  loadDisplayUnit(configManager),
 	}
+	if walletManager != nil {
+		m.setRecentTransactions(walletManager.GetState().Transactions)
+	}
+	return m
+}
+
+// setRecentTransactions recomputes the cached recent list. The dashboard never
+// shows more than 4 entries, so only the first 4 sorted transactions are kept.
+func (m *MainDashboardModel) setRecentTransactions(txs []api.Transaction) {
+	m.recentTxTotal = len(txs)
+	sorted := make([]api.Transaction, len(txs))
+	copy(sorted, txs)
+	sort.Slice(sorted, func(i, j int) bool {
+		// Pending transactions (no block time) should appear first
+		if !sorted[i].Status.Confirmed && sorted[j].Status.Confirmed {
+			return true
+		}
+		if sorted[i].Status.Confirmed && !sorted[j].Status.Confirmed {
+			return false
+		}
+		// Both confirmed or both pending - sort by block time descending
+		if sorted[i].Status.BlockTime != sorted[j].Status.BlockTime {
+			return sorted[i].Status.BlockTime > sorted[j].Status.BlockTime
+		}
+		// Same block time - use TxID for deterministic ordering
+		return sorted[i].TxID > sorted[j].TxID
+	})
+	if len(sorted) > 4 {
+		sorted = sorted[:4:4]
+	}
+	m.recentTxs = sorted
 }
 
 func (m MainDashboardModel) Init() tea.Cmd {
@@ -156,7 +194,9 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
+		m.setRecentTransactions(state.Transactions)
 		animCmds := []tea.Cmd{m.breatheTick()}
 		needsSpinner := m.loading || state.Status == wallet.SyncStatusConnecting || state.Status == wallet.SyncStatusSyncing || state.Status == wallet.SyncStatusReconnecting
 		if needsSpinner {
@@ -196,6 +236,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		if msg.State.BlockHeight > 0 {
 			m.blockHeight = msg.State.BlockHeight
 		}
+		m.setRecentTransactions(msg.State.Transactions)
 		currentState := m.walletManager.GetState()
 		if currentState.Status == wallet.SyncStatusSynced {
 			m.loading = false
@@ -466,7 +507,7 @@ func (m MainDashboardModel) viewGrid() string {
 	if isLoading {
 		recentActivityContent = styles.DimText.Render("Loading...")
 	} else {
-		recentActivityContent = m.renderRecentTransactions(state.Transactions, displayUnit, state.BlockHeight)
+		recentActivityContent = m.renderRecentTransactions(displayUnit, state.BlockHeight)
 	}
 	recentActivityText := styles.BoldText.Render("Recent Activity") + "\n\n" + recentActivityContent
 
@@ -545,8 +586,8 @@ func (m MainDashboardModel) viewGrid() string {
 }
 
 // renderRecentTransactions renders a compact list of recent transactions
-func (m MainDashboardModel) renderRecentTransactions(txs []api.Transaction, unit wallet.DisplayUnit, blockHeight int64) string {
-	if len(txs) == 0 {
+func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, blockHeight int64) string {
+	if len(m.recentTxs) == 0 {
 		return styles.DimText.Render("No transactions yet")
 	}
 
@@ -559,26 +600,6 @@ func (m MainDashboardModel) renderRecentTransactions(txs []api.Transaction, unit
 		}
 	}
 
-	// Sort transactions by time (newest first)
-	// Make a copy to avoid modifying the original slice
-	sortedTxs := make([]api.Transaction, len(txs))
-	copy(sortedTxs, txs)
-	sort.Slice(sortedTxs, func(i, j int) bool {
-		// Pending transactions (no block time) should appear first
-		if !sortedTxs[i].Status.Confirmed && sortedTxs[j].Status.Confirmed {
-			return true
-		}
-		if sortedTxs[i].Status.Confirmed && !sortedTxs[j].Status.Confirmed {
-			return false
-		}
-		// Both confirmed or both pending - sort by block time descending
-		if sortedTxs[i].Status.BlockTime != sortedTxs[j].Status.BlockTime {
-			return sortedTxs[i].Status.BlockTime > sortedTxs[j].Status.BlockTime
-		}
-		// Same block time - use TxID for deterministic ordering
-		return sortedTxs[i].TxID > sortedTxs[j].TxID
-	})
-
 	var lines []string
 	maxTxs := 4
 	if m.height > 0 && m.height < 30 {
@@ -587,12 +608,12 @@ func (m MainDashboardModel) renderRecentTransactions(txs []api.Transaction, unit
 	if m.height > 0 && m.height < 22 {
 		maxTxs = 2
 	}
-	if len(sortedTxs) < maxTxs {
-		maxTxs = len(sortedTxs)
+	if len(m.recentTxs) < maxTxs {
+		maxTxs = len(m.recentTxs)
 	}
 
 	for i := 0; i < maxTxs; i++ {
-		tx := sortedTxs[i]
+		tx := m.recentTxs[i]
 
 		// Analyze transaction
 		analysis := m.analyzeTransactionSimple(tx, ourAddresses)
@@ -648,8 +669,8 @@ func (m MainDashboardModel) renderRecentTransactions(txs []api.Transaction, unit
 		lines = append(lines, line)
 	}
 
-	if len(txs) > maxTxs {
-		lines = append(lines, styles.DimText.Render(fmt.Sprintf("  +%d more", len(txs)-maxTxs)))
+	if m.recentTxTotal > maxTxs {
+		lines = append(lines, styles.DimText.Render(fmt.Sprintf("  +%d more", m.recentTxTotal-maxTxs)))
 	}
 
 	return strings.Join(lines, "\n")
@@ -763,22 +784,12 @@ func (m MainDashboardModel) breathingDotStyle(baseColor color.Color) lipgloss.St
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(blended.Hex()))
 }
 
-// getDisplayUnit returns the configured display unit (BIP-177)
+// getDisplayUnit returns the cached display unit (BIP-177)
 func (m MainDashboardModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	// Convert config.DisplayUnit to wallet.DisplayUnit
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 // renderNetworkBadge returns a TESTNET4 tag for test-network wallets and ""
@@ -787,12 +798,7 @@ func renderNetworkBadge(network string) string {
 	if network == wallet.NetworkMainnet {
 		return ""
 	}
-	return lipgloss.NewStyle().
-		Bold(true).
-		Foreground(styles.PrimaryBg).
-		Background(styles.Amber).
-		Padding(0, 1).
-		Render("TESTNET4")
+	return styles.NetworkBadgeStyle.Render("TESTNET4")
 }
 
 // walletNetwork returns the active wallet's network, defaulting to testnet4
