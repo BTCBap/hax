@@ -359,6 +359,24 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return m
 		},
 		"connection": func(*MockWalletManager) screenModel { return NewConnectionSetupModel(nil, false) },
+		"connection_key_changed": func(*MockWalletManager) screenModel {
+			m := NewConnectionSetupModel(nil, false)
+			m.step = StepTestConnection
+			m.buttonState = ButtonSuccess
+			m.pinMismatch = &backend.PinMismatchError{
+				Server:    "electrum.example:50002",
+				Pinned:    strings.Repeat("a", 64),
+				Presented: strings.Repeat("b", 64),
+			}
+			return m
+		},
+		"connection_confirm_remove": func(*MockWalletManager) screenModel {
+			m := NewConnectionSetupModel(nil, false)
+			m.step = StepConfigureElectrum
+			m.recentServers = []backend.SavedServer{{Name: "My Node", Host: "node.example", Port: 50002}}
+			m.pendingRemove = &m.recentServers[0]
+			return m
+		},
 		"connection_rpc": func(*MockWalletManager) screenModel {
 			m := NewConnectionSetupModel(nil, false)
 			m.step = StepConfigureRPC

@@ -1064,6 +1064,10 @@ func (m RootModel) applySavedBackend(then AppState, fallback *backend.BackendCon
 		if err == nil {
 			err = wm.SetBackend(b)
 		}
+		if err == nil && then == StateSettings && wm.IsUnlocked() && pinMismatch(wm.GetState()) != nil {
+			// A changed server key needs the dashboard re-trust prompt.
+			then = StateMainDashboard
+		}
 		if err != nil {
 			debugLog("[ROOT] apply backend: %v", err)
 			if fallback != nil {

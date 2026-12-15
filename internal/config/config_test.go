@@ -214,9 +214,6 @@ func TestLoadOldConfigWithoutServerNetwork(t *testing.T) {
 	if err := json.Unmarshal(data, &doc); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := doc["saved_servers"]; ok {
-		t.Fatalf("old config gained saved_servers:\n%s", data)
-	}
 	recent := doc["recent_servers"].([]any)[0].(map[string]any)
 	if _, ok := recent["network"]; ok {
 		t.Fatalf("legacy recent server gained a network field:\n%s", data)

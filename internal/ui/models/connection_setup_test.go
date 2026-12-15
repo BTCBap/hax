@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/config"
+	"github.com/BTCBap/hax/internal/wallet"
 )
 
 func testElectrumBackend(network, host string, port int) *backend.BackendConfig {
@@ -22,7 +24,7 @@ func testElectrumBackend(network, host string, port int) *backend.BackendConfig 
 	}
 }
 
-func newSwitcherConfigManager(t *testing.T, cfg *config.AppConfig) *config.ConfigManager {
+func newConnectionConfigManager(t *testing.T, cfg *config.AppConfig) *config.ConfigManager {
 	t.Helper()
 	cm, err := config.NewConfigManager(t.TempDir())
 	if err != nil {
@@ -222,7 +224,7 @@ func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers
 			{Name: "Legacy Unknown", Host: "unknown.example", Port: 50001},
 		},
 	}
-	cm := newSwitcherConfigManager(t, cfg)
+	cm := newConnectionConfigManager(t, cfg)
 	m := NewConnectionSetupModel(cm, false)
 
 	names := func(servers []backend.SavedServer) []string {
@@ -241,12 +243,31 @@ func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers
 		t.Fatalf("mainnet recent servers = %v", got)
 	}
 
-	// Delete the first mainnet recent entry from the list.
+	// Removing asks for confirmation first; another key cancels.
 	m.step = StepConfigureElectrum
 	m.cursor = len(backend.PublicElectrumServers["mainnet"])
 	m.customServer = false
 	model, _ := m.Update(keyRunes("x"))
 	m = model.(ConnectionSetupModel)
+	if m.pendingRemove == nil || m.pendingRemove.Host != "main-recent.example" {
+		t.Fatalf("pendingRemove = %+v, want main-recent.example", m.pendingRemove)
+	}
+	if got := names(m.recentServers); len(got) != 2 {
+		t.Fatalf("x deleted without confirmation: %v", got)
+	}
+	model, _ = m.Update(keyRunes("n"))
+	m = model.(ConnectionSetupModel)
+	if m.pendingRemove != nil || len(m.recentServers) != 2 {
+		t.Fatalf("cancel changed recent servers: pending=%v servers=%v", m.pendingRemove, names(m.recentServers))
+	}
+
+	model, _ = m.Update(keyRunes("x"))
+	m = model.(ConnectionSetupModel)
+	model, _ = m.Update(keyRunes("y"))
+	m = model.(ConnectionSetupModel)
+	if m.pendingRemove != nil {
+		t.Fatal("confirmation still pending after y")
+	}
 	if got := names(m.recentServers); len(got) != 1 || got[0] != "Legacy Main Public" {
 		t.Fatalf("recent servers after delete = %v", got)
 	}
@@ -271,5 +292,122 @@ func TestConnectionSetup_RecentServersFilteredByNetworkAndRemovalPreservesOthers
 	m.setNetwork("testnet")
 	if got := names(m.recentServers); len(got) != 2 || got[0] != "Test Recent" || got[1] != "Legacy Test Public" {
 		t.Fatalf("testnet recent servers after mainnet delete = %v", got)
+	}
+}
+
+func TestConnectionSetup_FromSettingsCarriesFallbackBackend(t *testing.T) {
+	cfg := &config.AppConfig{
+		Version: 1,
+		Backend: testElectrumBackend("mainnet", "main.example", 50002),
+		RecentServers: []backend.SavedServer{
+			{Name: "Main", Host: "main.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+		},
+	}
+	cm := newConnectionConfigManager(t, cfg)
+	m := NewConnectionSetupModel(cm, true)
+	m.step = StepConnectionComplete
+	_, cmd := m.Update(keyCode(tea.KeyEnter))
+	msg, ok := cmd().(BackendChosenMsg)
+	if !ok || msg.Then != StateSettings {
+		t.Fatalf("got %#v, want BackendChosenMsg back to settings", msg)
+	}
+	if msg.FallbackBackend == nil || msg.FallbackBackend.Electrum == nil ||
+		msg.FallbackBackend.Electrum.Host != "main.example" {
+		t.Fatalf("fallback backend = %+v, want previous main.example", msg.FallbackBackend)
+	}
+}
+
+func TestFailedServerSwitchRestoresPreviousConfig(t *testing.T) {
+	cfg := &config.AppConfig{
+		Version: 1,
+		Backend: testElectrumBackend("mainnet", "old.example", 50002),
+		RecentServers: []backend.SavedServer{
+			{Name: "Old", Host: "old.example", Port: 50002, UseSSL: true, Network: "mainnet"},
+		},
+	}
+	cm := newConnectionConfigManager(t, cfg)
+	mock := NewMockWalletManager()
+	mock.SetBackendFn = func(backend.BitcoinBackend) error { return errors.New("connection refused") }
+
+	cs := NewConnectionSetupModel(cm, true)
+	cs.setNetwork("mainnet")
+	cs.step = StepConfigureElectrum
+	cs.customServer = true
+	cs.selectedBackendType = backend.BackendTypeElectrum
+	cs.hostInput.SetValue("new.example")
+	cs.portInput.SetValue("50003")
+	cs.selectedServer = cs.cursor
+	if err := cs.saveConfig(); err != nil {
+		t.Fatalf("saveConfig: %v", err)
+	}
+	cs.step = StepConnectionComplete
+	_, chosen := cs.Update(keyCode(tea.KeyEnter))
+	chosenMsg := chosen().(BackendChosenMsg)
+
+	r := NewRootModel(mock, cm)
+	_, apply := r.Update(chosenMsg)
+	if apply == nil {
+		t.Fatal("applySavedBackend returned no command")
+	}
+	applied, ok := apply().(BackendChangedMsg)
+	if !ok || applied.Err == nil {
+		t.Fatalf("applied = %#v, want a BackendChangedMsg error", applied)
+	}
+	loaded, err := cm.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Backend == nil || loaded.Backend.Electrum == nil || loaded.Backend.Electrum.Host != "old.example" {
+		t.Fatalf("config kept failed backend: %+v", loaded.Backend)
+	}
+}
+
+func TestConnectionSetup_KeyChangeShowsRetrustPath(t *testing.T) {
+	m := newTestConnectionSetupModel(t, true)
+	m.width, m.height = 80, 24
+	m.step = StepTestConnection
+	pe := &backend.PinMismatchError{Server: "electrum.example:50002", Pinned: "aa", Presented: "bb"}
+	model, _ := m.Update(ConnectionTestMsg{Success: true, PinMismatch: pe})
+	m = model.(ConnectionSetupModel)
+	if m.buttonState != ButtonSuccess || m.pinMismatch != pe {
+		t.Fatalf("state = %v pinMismatch=%v, want success with mismatch", m.buttonState, m.pinMismatch)
+	}
+	view := stripANSI(m.View())
+	if !strings.Contains(view, "Server key changed") {
+		t.Fatalf("test step does not mention changed key:\n%s", view)
+	}
+	m.step = StepConnectionComplete
+	complete := stripANSI(m.View())
+	if !strings.Contains(complete, "Server key changed") ||
+		!strings.Contains(complete, "confirm the new key on the dashboard") {
+		t.Fatalf("complete step hides changed key:\n%s", complete)
+	}
+}
+
+func TestConnectionSetup_KeyChangeRoutesToDashboard(t *testing.T) {
+	cfg := &config.AppConfig{Version: 1, Backend: testElectrumBackend("mainnet", "new.example", 50002)}
+	cm := newConnectionConfigManager(t, cfg)
+	pe := &backend.PinMismatchError{Server: "new.example:50002", Pinned: "aa", Presented: "bb"}
+	mock := NewMockWalletManager()
+	mock.IsUnlockedFn = func() bool { return true }
+	mock.GetStateFn = func() wallet.WalletStateSnapshot {
+		return wallet.WalletStateSnapshot{Status: wallet.SyncStatusError, LastError: pe}
+	}
+
+	r := NewRootModel(mock, cm)
+	_, cmd := r.Update(BackendChosenMsg{Then: StateSettings})
+	if cmd == nil {
+		t.Fatal("no apply command")
+	}
+	raw := cmd()
+	msg, ok := raw.(BackendChangedMsg)
+	if !ok {
+		t.Fatalf("got %T, want BackendChangedMsg", raw)
+	}
+	if msg.Err != nil {
+		t.Fatalf("err = %v", msg.Err)
+	}
+	if msg.Then != StateMainDashboard {
+		t.Fatalf("Then = %v, want dashboard for re-trust", msg.Then)
 	}
 }

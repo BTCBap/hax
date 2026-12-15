@@ -52,7 +52,7 @@ type RPCConfig struct {
 // hostile or corrupt config cannot create an unbounded picker.
 const maxFilteredServers = 100
 
-// SavedServer represents a user's saved or recently-used Electrum server.
+// SavedServer represents a recently-used Electrum server.
 // Network is optional for compatibility with older recent-server entries;
 // an entry without one is offered only when it matches a known public server
 // of the requested network.

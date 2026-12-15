@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/BTCBap/hax/internal/api"
+	"github.com/BTCBap/hax/internal/backend"
 	"github.com/btcsuite/btcd/wire"
 )
 
@@ -138,5 +139,32 @@ func TestSetBackend_TestFailureKeepsOldBackendAndState(t *testing.T) {
 	}
 	if fees, ok := m.GetCachedFeeEstimates(); !ok || fees == nil || fees.FastestFee != 5 {
 		t.Fatal("failed switch cleared cached fee estimates")
+	}
+}
+
+func TestSetBackend_PinMismatchKeepsBackendForRetrust(t *testing.T) {
+	oldBackend := &mockBroadcastBackend{}
+	pe := &backend.PinMismatchError{
+		Server:    "electrum.example:50002",
+		Pinned:    "aa",
+		Presented: "bb",
+	}
+	bad := &failingTestBackend{err: pe}
+	st := NewWalletState()
+
+	m := &WalletManager{backend: oldBackend, cache: NewWalletCache(), state: st}
+	if err := m.SetBackend(bad); err != nil {
+		t.Fatalf("SetBackend with changed key: %v", err)
+	}
+	if m.backend != bad {
+		t.Fatal("changed-key backend was not installed; dashboard cannot show re-trust")
+	}
+	snapshot := st.Snapshot()
+	var got *backend.PinMismatchError
+	if snapshot.Status != SyncStatusError || !errors.As(snapshot.LastError, &got) {
+		t.Fatalf("state = %+v, want SyncStatusError with PinMismatchError", snapshot)
+	}
+	if got.Pinned != "aa" || got.Presented != "bb" {
+		t.Fatalf("pin mismatch = %+v", got)
 	}
 }
