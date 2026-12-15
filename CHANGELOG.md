@@ -4,6 +4,9 @@ This is a lightweight project changelog, not a strict release ledger.
 
 ## [Unreleased]
 
+### Added
+- Send shows the amount you type with thousands separators, and pasted amounts may include separators.
+
 ## [1.5.0] - 2026-10-31
 
 ### Added

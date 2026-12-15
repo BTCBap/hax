@@ -128,7 +128,7 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 
 		// Parse amount
 		if m.usesBTC {
-			sats, err := api.ParseBTC(amtStr)
+			sats, err := parseSendAmount(amtStr, true)
 			if err != nil {
 				m.err = fmt.Errorf("invalid BTC amount: %v", err)
 				return true, nil
@@ -136,13 +136,13 @@ func (m *SendModel) handleAmountInputSpecial(msg tea.KeyPressMsg) (bool, tea.Cmd
 			m.amountSats = sats
 			m.amountBTC = sats.ToBTC()
 		} else {
-			sats, err := strconv.ParseInt(strings.TrimSpace(amtStr), 10, 64)
-			if err != nil || sats <= 0 || api.Satoshi(sats) > api.MaxMoney {
-				m.err = fmt.Errorf("invalid satoshi amount")
+			sats, err := parseSendAmount(amtStr, false)
+			if err != nil {
+				m.err = err
 				return true, nil
 			}
-			m.amountSats = api.Satoshi(sats)
-			m.amountBTC = api.Satoshi(sats).ToBTC()
+			m.amountSats = sats
+			m.amountBTC = sats.ToBTC()
 		}
 
 		// Validate recipient address is not empty
