@@ -620,20 +620,8 @@ func (m WalletSetupModel) update(msg tea.Msg) (screenModel, tea.Cmd) {
 				m.startBackupCheck()
 				m.step = StepConfirmMnemonic
 				return m, textinput.Blink
-			case "up", "k":
-				m.scrollOffset -= 3
-				if m.scrollOffset < 0 {
-					m.scrollOffset = 0
-				}
-			case "down", "j":
-				m.scrollOffset += 3
-			case "pgup":
-				m.scrollOffset -= m.height / 2
-				if m.scrollOffset < 0 {
-					m.scrollOffset = 0
-				}
-			case "pgdown":
-				m.scrollOffset += m.height / 2
+			case "up", "k", "down", "j", "pgup", "pgdown":
+				handleScrollKey(msg.String(), &m.scrollOffset, m.height)
 			}
 
 		case StepEnterPassword:

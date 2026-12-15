@@ -313,10 +313,7 @@ func (m SettingsModel) viewLabelImport() string {
 		}
 	}
 
-	box := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(styles.BitcoinOrange).
-		Padding(0, 1).
+	box := styles.EditBoxStyle.
 		Width(boxWidth + 2).
 		Render(strings.Join(rows, "\n"))
 

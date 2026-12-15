@@ -1,11 +1,13 @@
 package models
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,8 +53,7 @@ type TransactionHistoryModel struct {
 	speedUp *speedUpTrayState
 
 	// Copy state
-	showCopied   bool
-	copiedTime   time.Time
+	copyStatus
 	exportedFile string // Name of exported file (for notification)
 
 	// Error auto-dismiss state
@@ -371,7 +372,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.highlightIntensity = 0.5 + 0.5*float64(m.pulseFrame%120)/120.0
 
 		if m.showCopied {
-			if time.Since(m.copiedTime) > 2*time.Second {
+			if m.expired(time.Now()) {
 				m.showCopied = false
 				m.exportedFile = ""
 			} else {
@@ -484,8 +485,7 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					tx := m.filteredTransactions[absoluteIndex]
 					cmd, err := copyToClipboard(tx.TxID)
 					if err == nil || cmd != nil {
-						m.showCopied = true
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick(), cmd)
 					} else {
 						m.err = fmt.Errorf("failed to copy to clipboard: %v", err)
@@ -587,9 +587,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -616,9 +615,8 @@ func (m TransactionHistoryModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 						cmds = append(cmds, m.animateTick())
 					} else {
 						m.err = nil
-						m.showCopied = true
 						m.exportedFile = filename
-						m.copiedTime = time.Now()
+						m.trigger(time.Now())
 						cmds = append(cmds, m.animateTick())
 					}
 				}
@@ -932,172 +930,97 @@ func (m *TransactionHistoryModel) sortTransactions(ourAddresses map[string]bool)
 		return
 	}
 
-	// Helper to get transaction net amount
-	getAmount := func(tx api.Transaction) api.Satoshi {
-		analysis := analyzeTransaction(tx, ourAddresses)
-		return analysis.NetAmount
+	type sortEntry struct {
+		tx        api.Transaction
+		blockTime int64
+		txType    string
+		netAmount api.Satoshi
+		confirmed bool
+		label     string
 	}
 
-	// Helper to get transaction type
-	getTxType := func(tx api.Transaction) string {
-		analysis := analyzeTransaction(tx, ourAddresses)
-		return analysis.Type
+	entries := make([]sortEntry, len(m.transactions))
+	for i, tx := range m.transactions {
+		e := sortEntry{tx: tx}
+		switch m.sortColumn {
+		case 0:
+			e.blockTime = tx.Status.BlockTime
+		case 1:
+			e.txType = analyzeTransaction(tx, ourAddresses).Type
+		case 2:
+			e.netAmount = analyzeTransaction(tx, ourAddresses).NetAmount
+		case 3:
+			e.confirmed = tx.Status.Confirmed
+		case 5:
+			e.label = m.walletManager.GetTransactionLabel(tx.TxID)
+		}
+		entries[i] = e
 	}
 
-	// Sort based on column
-	switch m.sortColumn {
-	case 0: // Time
-		// Pending transactions (BlockTime=0) should be treated as most recent
-		// Use TxID as secondary sort for deterministic ordering when times are equal
-		if m.sortAscending {
-			// Oldest first - pending transactions go LAST (most recent)
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					ti := m.transactions[i].Status.BlockTime
-					tj := m.transactions[j].Status.BlockTime
-					iIsPending := ti == 0
-					jIsPending := tj == 0
-					shouldSwap := false
-					if iIsPending && !jIsPending {
-						shouldSwap = true // i is pending (newest), j is confirmed, swap
-					} else if !iIsPending && !jIsPending {
-						if ti != tj {
-							shouldSwap = ti > tj // Both confirmed, normal comparison
-						} else {
-							// Same time - use TxID for deterministic order
-							shouldSwap = m.transactions[i].TxID > m.transactions[j].TxID
-						}
-					} else if iIsPending && jIsPending {
-						// Both pending - use TxID for deterministic order
-						shouldSwap = m.transactions[i].TxID > m.transactions[j].TxID
-					}
-					if shouldSwap {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		} else {
-			// Newest first - pending transactions go FIRST (most recent)
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					ti := m.transactions[i].Status.BlockTime
-					tj := m.transactions[j].Status.BlockTime
-					iIsPending := ti == 0
-					jIsPending := tj == 0
-					shouldSwap := false
-					if !iIsPending && jIsPending {
-						shouldSwap = true // j is pending (newest), i is confirmed, swap
-					} else if !iIsPending && !jIsPending {
-						if ti != tj {
-							shouldSwap = ti < tj // Both confirmed, normal comparison
-						} else {
-							// Same time - use TxID for deterministic order (descending)
-							shouldSwap = m.transactions[i].TxID < m.transactions[j].TxID
-						}
-					} else if iIsPending && jIsPending {
-						// Both pending - use TxID for deterministic order (descending)
-						shouldSwap = m.transactions[i].TxID < m.transactions[j].TxID
-					}
-					if shouldSwap {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
+	boolCompare := func(a, b bool) int {
+		if a == b {
+			return 0
 		}
-	case 1: // Type
-		if m.sortAscending {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if getTxType(m.transactions[i]) > getTxType(m.transactions[j]) {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		} else {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if getTxType(m.transactions[i]) < getTxType(m.transactions[j]) {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
+		if !a {
+			return -1
 		}
-	case 2: // Amount
-		if m.sortAscending {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if getAmount(m.transactions[i]) > getAmount(m.transactions[j]) {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
+		return 1
+	}
+
+	slices.SortStableFunc(entries, func(a, b sortEntry) int {
+		switch m.sortColumn {
+		case 0: // Time
+			aPending := a.blockTime == 0
+			bPending := b.blockTime == 0
+			if m.sortAscending {
+				// Oldest first; pending transactions go last as most recent.
+				if aPending != bPending {
+					return boolCompare(aPending, bPending)
 				}
-			}
-		} else {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if getAmount(m.transactions[i]) < getAmount(m.transactions[j]) {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
+				if a.blockTime != b.blockTime {
+					return cmp.Compare(a.blockTime, b.blockTime)
 				}
+				return cmp.Compare(a.tx.TxID, b.tx.TxID)
 			}
+			// Newest first; pending transactions go first as most recent.
+			if aPending != bPending {
+				return boolCompare(bPending, aPending)
+			}
+			if a.blockTime != b.blockTime {
+				return cmp.Compare(b.blockTime, a.blockTime)
+			}
+			return cmp.Compare(b.tx.TxID, a.tx.TxID)
+		case 1: // Type
+			if m.sortAscending {
+				return cmp.Compare(a.txType, b.txType)
+			}
+			return cmp.Compare(b.txType, a.txType)
+		case 2: // Amount
+			if m.sortAscending {
+				return cmp.Compare(a.netAmount, b.netAmount)
+			}
+			return cmp.Compare(b.netAmount, a.netAmount)
+		case 3: // Status
+			if m.sortAscending {
+				return boolCompare(a.confirmed, b.confirmed)
+			}
+			return boolCompare(b.confirmed, a.confirmed)
+		case 4: // TxID
+			if m.sortAscending {
+				return cmp.Compare(a.tx.TxID, b.tx.TxID)
+			}
+			return cmp.Compare(b.tx.TxID, a.tx.TxID)
+		case 5: // Label
+			if m.sortAscending {
+				return cmp.Compare(a.label, b.label)
+			}
+			return cmp.Compare(b.label, a.label)
 		}
-	case 3: // Status
-		if m.sortAscending {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if m.transactions[i].Status.Confirmed && !m.transactions[j].Status.Confirmed {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		} else {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if !m.transactions[i].Status.Confirmed && m.transactions[j].Status.Confirmed {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		}
-	case 4: // TxID
-		if m.sortAscending {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if m.transactions[i].TxID > m.transactions[j].TxID {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		} else {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					if m.transactions[i].TxID < m.transactions[j].TxID {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		}
-	case 5: // Label
-		if m.sortAscending {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					labelI := m.walletManager.GetTransactionLabel(m.transactions[i].TxID)
-					labelJ := m.walletManager.GetTransactionLabel(m.transactions[j].TxID)
-					if labelI > labelJ {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		} else {
-			for i := 0; i < len(m.transactions)-1; i++ {
-				for j := i + 1; j < len(m.transactions); j++ {
-					labelI := m.walletManager.GetTransactionLabel(m.transactions[i].TxID)
-					labelJ := m.walletManager.GetTransactionLabel(m.transactions[j].TxID)
-					if labelI < labelJ {
-						m.transactions[i], m.transactions[j] = m.transactions[j], m.transactions[i]
-					}
-				}
-			}
-		}
+		return 0
+	})
+
+	for i, e := range entries {
+		m.transactions[i] = e.tx
 	}
 }
 
@@ -1440,7 +1363,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 	header := styles.ScreenHeaderStyle.Render("📜 Transaction History") + stealthBadge(m.stealth)
 
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		message := "✓ COPIED!"
 		if m.exportedFile != "" {
 			message = fmt.Sprintf("✓ EXPORTED: %s", m.exportedFile)
@@ -1460,9 +1383,7 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 		if displayPage > totalPages {
 			displayPage = totalPages
 		}
-		pageInfo = lipgloss.NewStyle().
-			Foreground(styles.PastelPurple).
-			Bold(true).
+		pageInfo = styles.PageIndicatorStyle.
 			Render(fmt.Sprintf("Page %d/%d", displayPage, totalPages))
 	}
 
@@ -1526,10 +1447,7 @@ func (m TransactionHistoryModel) View() string {
 
 	searchBox := ""
 	if m.searchMode {
-		searchBox = "\n" + lipgloss.NewStyle().
-			Border(lipgloss.RoundedBorder()).
-			BorderForeground(styles.PastelPink).
-			Padding(0, 1).
+		searchBox = "\n" + styles.SearchBoxStyle.
 			Render("🔍 Search: "+m.searchInput.View()) + "\n"
 	}
 

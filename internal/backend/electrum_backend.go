@@ -115,7 +115,20 @@ type ElectrumBackend struct {
 	drops       chan error // unexpected connection loss, see Drops
 	pinging     atomic.Bool
 	idleTimeout time.Duration
+
+	// Immutable data from this backend's server: raw transaction hex by
+	// txid and settled block header timestamps by height. The cache lives
+	// on the backend instance, which is bound to one server and network.
+	cacheMu         sync.Mutex
+	txHexCache      map[string]string
+	headerTimeCache map[int64]int64
 }
+
+const (
+	maxTxCacheEntries     = 20000
+	maxHeaderCacheEntries = 20000
+	settledHeaderDepth    = 6
+)
 
 // NewElectrumBackend creates a new Electrum backend
 func NewElectrumBackend(config *BackendConfig) (*ElectrumBackend, error) {
@@ -136,6 +149,8 @@ func NewElectrumBackend(config *BackendConfig) (*ElectrumBackend, error) {
 		subscriptions:    make(map[string]bool),
 		subStatus:        make(map[string]string),
 		drops:            make(chan error, 1),
+		txHexCache:       make(map[string]string),
+		headerTimeCache:  make(map[int64]int64),
 	}, nil
 }
 
@@ -641,12 +656,20 @@ func (b *ElectrumBackend) IsConnected() bool {
 	return b.connected
 }
 
-// TestConnection verifies the Electrum server is responsive
-func (b *ElectrumBackend) TestConnection() error {
+// ensureConnected makes sure the backend has an active server connection.
+func (b *ElectrumBackend) ensureConnected() error {
 	if !b.IsConnected() {
 		if err := b.Connect(); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// TestConnection verifies the Electrum server is responsive
+func (b *ElectrumBackend) TestConnection() error {
+	if err := b.ensureConnected(); err != nil {
+		return err
 	}
 
 	// Send server.ping request
@@ -788,10 +811,8 @@ func (b *ElectrumBackend) request(method string, params []interface{}) (json.Raw
 // SubscribeHeaders subscribes to new block headers
 // Returns the current tip on first call, subsequent updates come via HeaderNotifications()
 func (b *ElectrumBackend) SubscribeHeaders() (int64, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return 0, err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return 0, err
 	}
 
 	result, err := b.request("blockchain.headers.subscribe", []interface{}{})
@@ -821,10 +842,8 @@ func (b *ElectrumBackend) SubscribeHeaders() (int64, error) {
 // SubscribeAddress subscribes to an address for transaction notifications
 // Returns the current status hash (or null if no history)
 func (b *ElectrumBackend) SubscribeAddress(address string) (string, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return "", err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return "", err
 	}
 
 	scriptHash, err := b.addressToScriptHash(address)
@@ -859,18 +878,11 @@ func (b *ElectrumBackend) SubscribeAddress(address string) (string, error) {
 // GetAddressHistory returns whether an address has any transaction history
 // This is used to determine if an address has been "used"
 func (b *ElectrumBackend) GetAddressHistory(address string) (bool, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return false, err
-		}
-	}
-
-	scriptHash, err := b.addressToScriptHash(address)
-	if err != nil {
+	if err := b.ensureConnected(); err != nil {
 		return false, err
 	}
 
-	result, err := b.request("blockchain.scripthash.get_history", []interface{}{scriptHash})
+	result, err := b.scripthashRequest("blockchain.scripthash.get_history", address)
 	if err != nil {
 		return false, err
 	}
@@ -925,24 +937,32 @@ func (b *ElectrumBackend) addressToScriptHash(address string) (string, error) {
 	return hex.EncodeToString(reversed), nil
 }
 
-// Blockchain data methods
-
-// GetAddressInfo retrieves information about an address
-func (b *ElectrumBackend) GetAddressInfo(address string) (*api.AddressInfo, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
-	}
-
+// scripthashRequest sends method with the address's Electrum script hash as
+// its only parameter and returns the raw JSON result.
+func (b *ElectrumBackend) scripthashRequest(method, address string) (json.RawMessage, error) {
 	scriptHash, err := b.addressToScriptHash(address)
 	if err != nil {
 		return nil, err
 	}
+	return b.request(method, []interface{}{scriptHash})
+}
+
+// Blockchain data methods
+
+// GetAddressInfo retrieves information about an address
+func (b *ElectrumBackend) GetAddressInfo(address string) (*api.AddressInfo, error) {
+	if err := b.ensureConnected(); err != nil {
+		return nil, err
+	}
 
 	// Get balance
-	balanceResult, err := b.request("blockchain.scripthash.get_balance", []interface{}{scriptHash})
+	balanceResult, err := b.scripthashRequest("blockchain.scripthash.get_balance", address)
 	if err != nil {
+		// Address decoding errors are returned unchanged; request errors
+		// carry the balance context.
+		if _, addrErr := b.addressToScriptHash(address); addrErr != nil {
+			return nil, addrErr
+		}
 		return nil, fmt.Errorf("failed to get balance: %w", err)
 	}
 
@@ -955,7 +975,7 @@ func (b *ElectrumBackend) GetAddressInfo(address string) (*api.AddressInfo, erro
 	}
 
 	// Get transaction history to count transactions
-	historyResult, err := b.request("blockchain.scripthash.get_history", []interface{}{scriptHash})
+	historyResult, err := b.scripthashRequest("blockchain.scripthash.get_history", address)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get history: %w", err)
 	}
@@ -990,18 +1010,11 @@ func (b *ElectrumBackend) GetAddressInfo(address string) (*api.AddressInfo, erro
 
 // GetAddressBalance returns the balance for an address in satoshis
 func (b *ElectrumBackend) GetAddressBalance(address string) (api.Satoshi, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return 0, err
-		}
-	}
-
-	scriptHash, err := b.addressToScriptHash(address)
-	if err != nil {
+	if err := b.ensureConnected(); err != nil {
 		return 0, err
 	}
 
-	result, err := b.request("blockchain.scripthash.get_balance", []interface{}{scriptHash})
+	result, err := b.scripthashRequest("blockchain.scripthash.get_balance", address)
 	if err != nil {
 		return 0, err
 	}
@@ -1020,18 +1033,11 @@ func (b *ElectrumBackend) GetAddressBalance(address string) (api.Satoshi, error)
 
 // GetAddressUTXOs retrieves all unspent transaction outputs for an address
 func (b *ElectrumBackend) GetAddressUTXOs(address string) ([]api.UTXO, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
-	}
-
-	scriptHash, err := b.addressToScriptHash(address)
-	if err != nil {
+	if err := b.ensureConnected(); err != nil {
 		return nil, err
 	}
 
-	result, err := b.request("blockchain.scripthash.listunspent", []interface{}{scriptHash})
+	result, err := b.scripthashRequest("blockchain.scripthash.listunspent", address)
 	if err != nil {
 		return nil, err
 	}
@@ -1069,19 +1075,12 @@ func (b *ElectrumBackend) GetAddressUTXOs(address string) ([]api.UTXO, error) {
 
 // GetAddressTransactions retrieves transaction history for an address
 func (b *ElectrumBackend) GetAddressTransactions(address string) ([]api.Transaction, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
-	}
-
-	scriptHash, err := b.addressToScriptHash(address)
-	if err != nil {
+	if err := b.ensureConnected(); err != nil {
 		return nil, err
 	}
 
 	// Get transaction history
-	historyResult, err := b.request("blockchain.scripthash.get_history", []interface{}{scriptHash})
+	historyResult, err := b.scripthashRequest("blockchain.scripthash.get_history", address)
 	if err != nil {
 		return nil, err
 	}
@@ -1130,8 +1129,94 @@ func (b *ElectrumBackend) GetAddressTransactions(address string) ([]api.Transact
 	return transactions, nil
 }
 
+func (b *ElectrumBackend) cachedTxHex(txid string) (string, bool) {
+	key := strings.ToLower(txid)
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	rawHex, ok := b.txHexCache[key]
+	return rawHex, ok
+}
+
+func (b *ElectrumBackend) storeTxHex(txid, rawHex string) {
+	key := strings.ToLower(txid)
+	if key == "" || rawHex == "" {
+		return
+	}
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	if b.txHexCache == nil {
+		b.txHexCache = make(map[string]string)
+	}
+	if _, exists := b.txHexCache[key]; !exists && len(b.txHexCache) >= maxTxCacheEntries {
+		b.txHexCache = make(map[string]string)
+	}
+	b.txHexCache[key] = rawHex
+}
+
+// settledHeader reports whether height is at least 6 blocks below the
+// current known tip, so its timestamp will not change in a reorg.
+func (b *ElectrumBackend) settledHeader(height int64) bool {
+	if height <= 0 {
+		return false
+	}
+	b.subMu.RLock()
+	tip := b.lastTip
+	b.subMu.RUnlock()
+	return tip > 0 && height+settledHeaderDepth <= tip
+}
+
+func (b *ElectrumBackend) cachedHeaderTime(height int64) (int64, bool) {
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	ts, ok := b.headerTimeCache[height]
+	return ts, ok
+}
+
+func (b *ElectrumBackend) storeHeaderTime(height, timestamp int64) {
+	if !b.settledHeader(height) {
+		return
+	}
+	b.cacheMu.Lock()
+	defer b.cacheMu.Unlock()
+	if b.headerTimeCache == nil {
+		b.headerTimeCache = make(map[int64]int64)
+	}
+	if _, exists := b.headerTimeCache[height]; !exists && len(b.headerTimeCache) >= maxHeaderCacheEntries {
+		b.headerTimeCache = make(map[int64]int64)
+	}
+	b.headerTimeCache[height] = timestamp
+}
+
+// fetchRawTransaction returns the decoded transaction and its raw hex,
+// reusing the cached raw hex for a txid when available.
+func (b *ElectrumBackend) fetchRawTransaction(txid string) (*wire.MsgTx, string, error) {
+	if rawHex, ok := b.cachedTxHex(txid); ok {
+		if msgTx, err := decodeRawTx(txid, rawHex); err == nil {
+			return msgTx, rawHex, nil
+		}
+	}
+	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
+	if err != nil {
+		return nil, "", err
+	}
+	var rawHex string
+	if err := json.Unmarshal(result, &rawHex); err != nil {
+		return nil, "", fmt.Errorf("failed to parse transaction hex: %w", err)
+	}
+	msgTx, err := decodeRawTx(txid, rawHex)
+	if err != nil {
+		return nil, "", err
+	}
+	b.storeTxHex(txid, rawHex)
+	return msgTx, rawHex, nil
+}
+
 // getBlockTimestamp retrieves the timestamp for a block at given height
 func (b *ElectrumBackend) getBlockTimestamp(height int64) (int64, error) {
+	if ts, ok := b.cachedHeaderTime(height); ok {
+		return ts, nil
+	}
+
 	// Get block header at height
 	result, err := b.request("blockchain.block.header", []interface{}{height})
 	if err != nil {
@@ -1173,29 +1258,18 @@ func (b *ElectrumBackend) getBlockTimestamp(height int64) (int64, error) {
 		return 0, fmt.Errorf("implausible block timestamp %d", timestamp)
 	}
 
+	b.storeHeaderTime(height, timestamp)
 	return timestamp, nil
 }
 
 // GetTransaction retrieves details of a specific transaction
 func (b *ElectrumBackend) GetTransaction(txid string) (*api.Transaction, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
-	}
-
-	// Get raw transaction hex (mempool-electrs doesn't support verbose mode)
-	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
-	if err != nil {
+	if err := b.ensureConnected(); err != nil {
 		return nil, err
 	}
 
-	var rawHex string
-	if err := json.Unmarshal(result, &rawHex); err != nil {
-		return nil, fmt.Errorf("failed to parse transaction hex: %w", err)
-	}
-
-	msgTx, err := decodeRawTx(txid, rawHex)
+	// Get raw transaction hex (mempool-electrs doesn't support verbose mode)
+	msgTx, rawHex, err := b.fetchRawTransaction(txid)
 	if err != nil {
 		return nil, err
 	}
@@ -1268,20 +1342,14 @@ func (b *ElectrumBackend) GetTransaction(txid string) (*api.Transaction, error) 
 // GetRawTransaction fetches and decodes a full transaction. The height
 // hint is unused: Electrum servers index every transaction.
 func (b *ElectrumBackend) GetRawTransaction(txid string, _ int64) (*wire.MsgTx, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return nil, err
 	}
-	result, err := b.request("blockchain.transaction.get", []interface{}{txid})
+	msgTx, _, err := b.fetchRawTransaction(txid)
 	if err != nil {
 		return nil, err
 	}
-	var rawHex string
-	if err := json.Unmarshal(result, &rawHex); err != nil {
-		return nil, fmt.Errorf("failed to parse transaction hex: %w", err)
-	}
-	return decodeRawTx(txid, rawHex)
+	return msgTx, nil
 }
 
 // GetTransactionWithFee retrieves transaction details including fee calculation
@@ -1303,70 +1371,14 @@ func (b *ElectrumBackend) GetTransactionWithFee(txid string) (*api.Transaction, 
 
 // populateInputValues fetches previous transactions to get input values and calculates fee
 func (b *ElectrumBackend) populateInputValues(tx *api.Transaction) error {
-	if len(tx.Vin) == 0 {
-		return nil
-	}
-
-	// Skip coinbase transactions (no fee)
-	if tx.Vin[0].TxID == "0000000000000000000000000000000000000000000000000000000000000000" {
-		return nil
-	}
-
-	var totalInput api.Satoshi
-	var totalOutput api.Satoshi
-
-	// Cache previously fetched transactions to avoid duplicate fetches
-	txCache := make(map[string]*api.Transaction)
-
-	// Fetch input values from previous transactions
-	for i := range tx.Vin {
-		vin := &tx.Vin[i]
-
-		// Check cache first
-		prevTx, ok := txCache[vin.TxID]
-		if !ok {
-			// Fetch the previous transaction
-			var err error
-			prevTx, err = b.GetTransaction(vin.TxID)
-			if err != nil {
-				// Can't get previous tx, skip this input
-				continue
-			}
-			txCache[vin.TxID] = prevTx
-		}
-
-		// Get the output being spent
-		if int(vin.Vout) < len(prevTx.Vout) {
-			prevOut := &prevTx.Vout[vin.Vout]
-			// Set the Prevout on the input
-			vin.Prevout = &api.Vout{
-				ScriptpubkeyType:    prevOut.ScriptpubkeyType,
-				ScriptpubkeyAddress: prevOut.ScriptpubkeyAddress,
-				Value:               prevOut.Value,
-			}
-			totalInput += prevOut.Value
-		}
-	}
-
-	// Calculate total outputs
-	for _, vout := range tx.Vout {
-		totalOutput += vout.Value
-	}
-
-	// Fee = inputs - outputs
-	if totalInput > 0 {
-		tx.Fee = totalInput - totalOutput
-	}
-
+	populatePrevoutsAndFee(tx, b.GetTransaction, prevoutOptions{overwriteFee: true})
 	return nil
 }
 
 // BroadcastTransaction broadcasts a raw transaction to the network
 func (b *ElectrumBackend) BroadcastTransaction(rawTxHex string) (string, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return "", err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return "", err
 	}
 
 	result, err := b.request("blockchain.transaction.broadcast", []interface{}{rawTxHex})
@@ -1452,10 +1464,8 @@ func assembleFeeEstimates(rates []float64, ok []bool) (*api.FeeEstimates, error)
 // existing connection (Tor/proxy aware). Failed targets are left unavailable
 // rather than silently replaced with a hardcoded rate.
 func (b *ElectrumBackend) fetchElectrumFeeEstimates() (*api.FeeEstimates, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return nil, err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return nil, err
 	}
 
 	targets := []int{1, 3, 6, 144, 504}
@@ -1489,10 +1499,8 @@ func (b *ElectrumBackend) fetchElectrumFeeEstimates() (*api.FeeEstimates, error)
 
 // GetBlockHeight retrieves the current block height
 func (b *ElectrumBackend) GetBlockHeight() (int64, error) {
-	if !b.IsConnected() {
-		if err := b.Connect(); err != nil {
-			return 0, err
-		}
+	if err := b.ensureConnected(); err != nil {
+		return 0, err
 	}
 
 	// blockchain.headers.subscribe returns the current tip

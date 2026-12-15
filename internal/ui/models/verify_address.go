@@ -202,10 +202,8 @@ func (v AddressVerifyView) View() string {
 	lines = append(lines, padLine("", innerWidth))
 	lines = append(lines, padLine("", innerWidth))
 
-	return lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
+	return styles.VerifyAddressBoxStyle.
 		BorderForeground(v.borderColor()).
-		Padding(0, 1).
 		Render(strings.Join(lines, "\n"))
 }
 

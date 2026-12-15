@@ -68,9 +68,8 @@ type AddressesModel struct {
 	table table.Model
 
 	// Copy notification
-	showCopied bool
-	copiedTime time.Time
-	copyMsg    string
+	copyStatus
+	copyMsg string
 
 	// Screen visibility
 	isActive bool
@@ -87,6 +86,8 @@ type AddressesModel struct {
 
 	// stealth hides address balances.
 	stealth bool
+
+	displayUnit wallet.DisplayUnit
 }
 
 // AddressesInitMsg triggers initial load
@@ -126,6 +127,7 @@ func NewAddressesModel(walletManager WalletService, configManager *config.Config
 		table:         t,
 		viewMode:      0,
 		isActive:      true,
+		displayUnit:   loadDisplayUnit(configManager),
 	}
 }
 
@@ -155,6 +157,7 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.displayUnit = loadDisplayUnit(m.configManager)
 		m.loadAddresses()
 		m.updateTable()
 		m.table.Focus()
@@ -194,7 +197,7 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		m.updateTable()
 
 	case TickMsg:
-		if m.showCopied && time.Since(m.copiedTime) > 2*time.Second {
+		if m.expired(time.Now()) {
 			m.showCopied = false
 		}
 		if m.showCopied {
@@ -266,9 +269,8 @@ func (m AddressesModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 				addr := addrs[idx].Address
 				cmd, err := copyToClipboard(addr)
 				if err == nil || cmd != nil {
-					m.showCopied = true
 					m.copyMsg = "ADDRESS COPIED!"
-					m.copiedTime = time.Now()
+					m.trigger(time.Now())
 					cmds = append(cmds, cmd, tea.Tick(time.Second/60, func(t time.Time) tea.Msg {
 						return TickMsg(t)
 					}))
@@ -634,19 +636,10 @@ func (m *AddressesModel) clampCursor() {
 }
 
 func (m AddressesModel) getDisplayUnit() wallet.DisplayUnit {
-	if m.configManager == nil {
+	if m.displayUnit == "" {
 		return wallet.DisplayUnitBTC
 	}
-	cfg, err := m.configManager.Load()
-	if err != nil || cfg == nil {
-		return wallet.DisplayUnitBTC
-	}
-	switch cfg.DisplayUnit {
-	case config.DisplayUnitBitcoin:
-		return wallet.DisplayUnitBitcoin
-	default:
-		return wallet.DisplayUnitBTC
-	}
+	return m.displayUnit
 }
 
 func (m AddressesModel) View() string {
@@ -660,7 +653,7 @@ func (m AddressesModel) View() string {
 
 	// Copy status badge
 	copyStatus := ""
-	if m.showCopied && time.Since(m.copiedTime) <= 2*time.Second {
+	if m.visible(time.Now()) {
 		copyStatus = " " + styles.CopyStatusBadgeStyle.Render("✓ "+m.copyMsg)
 	}
 
