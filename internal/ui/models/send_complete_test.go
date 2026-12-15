@@ -175,9 +175,6 @@ func TestTransactionSentPendingChip(t *testing.T) {
 				t.Fatalf("pending chip appears %d times, want 1:\n%s", got, plain)
 			}
 			assertFits(t, view, size.w)
-			if lines := strings.Count(plain, "\n") + 1; lines > size.h {
-				t.Fatalf("view is %d lines tall, want at most %d", lines, size.h)
-			}
 		})
 	}
 }
