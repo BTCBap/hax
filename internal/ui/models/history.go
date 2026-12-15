@@ -1414,11 +1414,31 @@ func (m *TransactionHistoryModel) openTransactionFlow(tx api.Transaction) {
 		labels = m.walletManager.GetAddressLabel
 	}
 	mine, change := historyAddressSets(accounts)
+	flow := TxFlowFromTransaction(tx,
+		func(addr string) bool { return mine[addr] },
+		func(addr string) bool { return change[addr] },
+		labels)
+	if m.walletManager != nil {
+		for i := range flow.Inputs {
+			if i >= len(tx.Vin) || !flow.Inputs[i].Mine {
+				continue
+			}
+			if uint64(i) > uint64(^uint32(0)) {
+				break
+			}
+			vin := tx.Vin[i]
+			prevAddr := ""
+			if vin.Prevout != nil {
+				prevAddr = vin.Prevout.ScriptpubkeyAddress
+			}
+			label := m.walletManager.GetSpentCoinLabel(tx.TxID, uint32(i), vin.TxID, prevAddr)
+			if label != "" {
+				flow.Inputs[i].SpentFrom = sanitizeLine(label)
+			}
+		}
+	}
 	m.txFlow = &TxFlowView{
-		Flow: TxFlowFromTransaction(tx,
-			func(addr string) bool { return mine[addr] },
-			func(addr string) bool { return change[addr] },
-			labels),
+		Flow:   flow,
 		Width:  m.width,
 		Height: m.height,
 	}
