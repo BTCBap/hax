@@ -43,6 +43,7 @@ const (
 type TxFlowItem struct {
 	Address    string
 	Label      string
+	SpentFrom  string
 	OutPoint   string
 	Value      api.Satoshi
 	ValueKnown bool
@@ -78,9 +79,11 @@ func TxFlowFromInspection(insp *wallet.PSBTInspection, labels func(addr string) 
 		if in.Mine {
 			kind = KindOwnInput
 		}
+		label := flowLabel(labels, in.Address)
 		flow.Inputs = append(flow.Inputs, TxFlowItem{
 			Address:    in.Address,
-			Label:      flowLabel(labels, in.Address),
+			Label:      label,
+			SpentFrom:  ownSpentFrom(in.Mine, label, ""),
 			OutPoint:   in.OutPoint,
 			Value:      in.Value,
 			ValueKnown: in.ValueKnown,
@@ -130,6 +133,7 @@ func TxFlowFromTransaction(tx api.Transaction, isMine func(addr string) bool, is
 			item.Kind = KindOwnInput
 		}
 		item.Label = flowLabel(labels, item.Address)
+		item.SpentFrom = ownSpentFrom(item.Mine, item.Label, flowLabel(labels, vin.TxID))
 		flow.Inputs = append(flow.Inputs, item)
 	}
 	for _, vout := range tx.Vout {
@@ -170,6 +174,17 @@ func flowLabel(labels func(string) string, addr string) string {
 		return ""
 	}
 	return sanitizeLine(labels(addr))
+}
+
+// ownSpentFrom picks the coin label shown for one of our inputs.
+func ownSpentFrom(mine bool, addressLabel, txLabel string) string {
+	if !mine {
+		return ""
+	}
+	if addressLabel != "" {
+		return addressLabel
+	}
+	return txLabel
 }
 
 func flowBool(f func(string) bool, addr string) bool {
@@ -1755,6 +1770,14 @@ func (v TxFlowView) detailLines(width int) []string {
 	}
 
 	label := item.Label
+	if item.Kind == KindOwnInput && item.SpentFrom != "" {
+		spent := "spent from " + item.SpentFrom
+		if label == "" || label == item.SpentFrom {
+			label = spent
+		} else {
+			label += " · " + spent
+		}
+	}
 	if label == "" {
 		label = "no label"
 	}

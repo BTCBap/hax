@@ -311,3 +311,41 @@ func encodeCryptoKeypathChildren(buf *cborBuf) {
 	buf.writeArrayHeader(0) // [] = wildcard marker
 	buf.writeBool(false)    // non-hardened
 }
+
+// decodeCBORHead decodes the head of one CBOR data item at the start of data.
+// It returns the major type, the unsigned argument value, and the number of
+// bytes consumed. Indefinite-length and reserved additional info values are
+// rejected.
+func decodeCBORHead(data []byte) (major byte, val uint64, n int, err error) {
+	if len(data) == 0 {
+		return 0, 0, 0, fmt.Errorf("truncated CBOR header")
+	}
+	major = data[0] & 0xe0
+	additional := data[0] & 0x1f
+	switch {
+	case additional <= 23:
+		return major, uint64(additional), 1, nil
+	case additional == 24:
+		if len(data) < 2 {
+			return 0, 0, 0, fmt.Errorf("truncated CBOR header")
+		}
+		return major, uint64(data[1]), 2, nil
+	case additional == 25:
+		if len(data) < 3 {
+			return 0, 0, 0, fmt.Errorf("truncated CBOR header")
+		}
+		return major, uint64(binary.BigEndian.Uint16(data[1:3])), 3, nil
+	case additional == 26:
+		if len(data) < 5 {
+			return 0, 0, 0, fmt.Errorf("truncated CBOR header")
+		}
+		return major, uint64(binary.BigEndian.Uint32(data[1:5])), 5, nil
+	case additional == 27:
+		if len(data) < 9 {
+			return 0, 0, 0, fmt.Errorf("truncated CBOR header")
+		}
+		return major, binary.BigEndian.Uint64(data[1:9]), 9, nil
+	default:
+		return 0, 0, 0, fmt.Errorf("unsupported CBOR additional info: %d", additional)
+	}
+}
