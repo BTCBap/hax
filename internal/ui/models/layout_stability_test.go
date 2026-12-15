@@ -1067,6 +1067,138 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+func TestAddressesSignLayoutStable(t *testing.T) {
+	const signature = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODk=" +
+		"QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAxMjM0NTY3ODk="
+
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			mock := NewMockWalletManager()
+			mock.SignMessageFn = func(_, msg string) (string, error) {
+				if msg == "fail" {
+					return "", fmt.Errorf("%s", strings.Repeat("signing rejected by wallet: ", 8))
+				}
+				return signature, nil
+			}
+			m := signAddressesModel(mock, size.w, size.h)
+			base := m.View()
+			baseLines := requireLineCount(t, base)
+			assertWithinTerminal(t, base, size.w, size.h)
+			if baseLines > size.h {
+				t.Fatalf("base addresses view has %d lines, max %d", baseLines, size.h)
+			}
+
+			model, _ := m.Update(keyRunes("s"))
+			m = model.(AddressesModel)
+			inputView := m.View()
+			inputLines := requireLineCount(t, inputView)
+			titlePos := requireTextPosition(t, inputView, "Sign Message")
+			addressPos := requireTextPosition(t, inputView, "Address:")
+			rowPos := requireTextPosition(t, inputView, "Message:")
+			footerPos := requireTextPosition(t, inputView, "enter sign • esc cancel")
+			assertWithinTerminal(t, inputView, size.w, size.h)
+
+			for _, r := range "Hello World from the selected address with enough text to scroll the input" {
+				model, _ = m.Update(keyRune(r))
+				m = model.(AddressesModel)
+			}
+			typedView := m.View()
+			if got := requireLineCount(t, typedView); got != inputLines {
+				t.Fatalf("typing changed line count from %d to %d", inputLines, got)
+			}
+			if got := requireTextPosition(t, typedView, "Sign Message"); got != titlePos {
+				t.Fatalf("typing moved the title from %+v to %+v", titlePos, got)
+			}
+			if got := requireTextPosition(t, typedView, "Address:"); got != addressPos {
+				t.Fatalf("typing moved the address row from %+v to %+v", addressPos, got)
+			}
+			if got := requireTextPosition(t, typedView, "Message:"); got != rowPos {
+				t.Fatalf("typing moved the input row from %+v to %+v", rowPos, got)
+			}
+			if got := requireTextPosition(t, typedView, "enter sign • esc cancel"); got != footerPos {
+				t.Fatalf("typing moved the footer from %+v to %+v", footerPos, got)
+			}
+			assertWithinTerminal(t, typedView, size.w, size.h)
+
+			model, _ = m.Update(keyCode(tea.KeyEnter))
+			m = model.(AddressesModel)
+			resultView := m.View()
+			if got := requireLineCount(t, resultView); got != inputLines {
+				t.Fatalf("result changed line count from %d to %d", inputLines, got)
+			}
+			if got := requireTextPosition(t, resultView, "Sign Message"); got != titlePos {
+				t.Fatalf("result moved the title from %+v to %+v", titlePos, got)
+			}
+			if got := requireTextPosition(t, resultView, "Address:"); got != addressPos {
+				t.Fatalf("result moved the address row from %+v to %+v", addressPos, got)
+			}
+			sigPos := requireTextPosition(t, resultView, "Signature:")
+			if sigPos.line != rowPos.line || sigPos.col != rowPos.col {
+				t.Fatalf("signature row at %+v, want %+v", sigPos, rowPos)
+			}
+			if got := requireTextPosition(t, resultView, "c copy signature"); got.line != footerPos.line {
+				t.Fatalf("result footer at line %d, want %d", got.line, footerPos.line)
+			}
+			if !strings.Contains(stripANSI(resultView), "Signature: "+signature[:20]) {
+				t.Fatalf("result does not show the signature prefix:\n%s", stripANSI(resultView))
+			}
+			assertWithinTerminal(t, resultView, size.w, size.h)
+
+			model, _ = m.Update(keyCode(tea.KeyEsc))
+			m = model.(AddressesModel)
+			if got := m.View(); got != base {
+				t.Fatalf("closing the result did not restore the addresses view")
+			}
+
+			model, _ = m.Update(keyRunes("s"))
+			m = model.(AddressesModel)
+			for _, r := range "fail" {
+				model, _ = m.Update(keyRune(r))
+				m = model.(AddressesModel)
+			}
+			model, _ = m.Update(keyCode(tea.KeyEnter))
+			m = model.(AddressesModel)
+			errorView := m.View()
+			if got := requireLineCount(t, errorView); got != inputLines {
+				t.Fatalf("error changed line count from %d to %d", inputLines, got)
+			}
+			if got := requireTextPosition(t, errorView, "Sign Message"); got != titlePos {
+				t.Fatalf("error moved the title from %+v to %+v", titlePos, got)
+			}
+			errPos := requireTextPosition(t, errorView, "signing rejected")
+			if errPos.line != rowPos.line {
+				t.Fatalf("error row at line %d, want %d", errPos.line, rowPos.line)
+			}
+			if got := requireTextPosition(t, errorView, "esc close"); got.line != footerPos.line {
+				t.Fatalf("error footer at line %d, want %d", got.line, footerPos.line)
+			}
+			assertWithinTerminal(t, errorView, size.w, size.h)
+
+			hardware := NewMockWalletManager()
+			hardware.IsHardwareWalletFn = func() bool { return true }
+			hardware.IsWatchOnlyFn = func() bool { return true }
+			h := signAddressesModel(hardware, size.w, size.h)
+			hBase := h.View()
+			hLines := requireLineCount(t, hBase)
+			labelPos := requireTextPosition(t, hBase, "No label")
+			model, _ = h.Update(keyRunes("s"))
+			h = model.(AddressesModel)
+			noticeView := h.View()
+			if got := requireLineCount(t, noticeView); got != hLines {
+				t.Fatalf("notice changed line count from %d to %d", hLines, got)
+			}
+			noticePos := requireTextPosition(t, noticeView, "Message signing needs a seed wallet")
+			if noticePos.line != labelPos.line {
+				t.Fatalf("notice at line %d, want label line %d", noticePos.line, labelPos.line)
+			}
+			assertWithinTerminal(t, noticeView, size.w, size.h)
+		})
+	}
+}
+
 // The spent-from attribution must stay inside the fixed detail reserve.
 func TestTxFlowSpentFromLayoutStable(t *testing.T) {
 	var wantLines int

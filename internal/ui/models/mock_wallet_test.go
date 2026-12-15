@@ -67,6 +67,7 @@ type MockWalletManager struct {
 	SyncAddressUsageFn        func(uint32) error
 	GetNextUnusedReceiveIdxFn func() uint32
 	IsAddressScannedFn        func() bool
+	SignMessageFn             func(string, string) (string, error)
 
 	// Sync & balance
 	StartBackgroundSyncFn   func()
@@ -456,6 +457,13 @@ func (m *MockWalletManager) IsAddressScanned() bool {
 		return m.IsAddressScannedFn()
 	}
 	return true
+}
+
+func (m *MockWalletManager) SignMessage(address, message string) (string, error) {
+	if m.SignMessageFn != nil {
+		return m.SignMessageFn(address, message)
+	}
+	return "", nil
 }
 
 // --- Sync & balance ---

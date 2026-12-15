@@ -5,6 +5,7 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Addresses: s signs a message with the selected address (BIP322 simple, native SegWit and Taproot, seed wallets).
 - Settings: x shows connection diagnostics (server, version, block height, last sync, latency, certificate pin).
 - Receive warns when the shown address was already used and points to a fresh one.
 - Fees screen shows a mempool fee histogram from your Electrum server on taller terminals.
