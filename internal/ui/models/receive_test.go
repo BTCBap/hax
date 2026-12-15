@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/ui"
@@ -539,6 +540,86 @@ func TestReceive_VerifyRetryStartsNewAttempt(t *testing.T) {
 	m = model.(ReceiveModel)
 	if m.verify.State != AddressVerifyWaiting {
 		t.Fatalf("stale result changed state to %d", m.verify.State)
+	}
+}
+
+func receiveModelWithAddressUsed(t *testing.T, width, height int, addr string, used bool) ReceiveModel {
+	t.Helper()
+	mock := NewMockWalletManager()
+	mock.GetAccountsFn = func() []wallet.AccountData {
+		return []wallet.AccountData{{Addresses: []wallet.AddressData{{
+			Address: addr,
+			Used:    used,
+		}}}}
+	}
+	m := NewReceiveModel(mock)
+	model, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+	m = model.(ReceiveModel)
+	model, _ = m.Update(AddressGeneratedMsg{
+		Address: addr,
+		Path:    receivePathAt(0),
+		Index:   0,
+	})
+	m = model.(ReceiveModel)
+	m.revealProgress = 1.0
+	return m
+}
+
+func TestReceive_UsedAddressShowsWarning(t *testing.T) {
+	m := receiveModelWithAddressUsed(t, 80, 24, receiveAddressAt(0), true)
+	plain := stripANSI(m.View())
+	want := "⚠ Already used. Reusing it links your payments. Press → for a fresh one."
+	if !strings.Contains(plain, want) {
+		t.Fatalf("used address view is missing the reuse warning:\n%s", plain)
+	}
+}
+
+func TestReceive_UnusedAddressHasNoWarning(t *testing.T) {
+	m := receiveModelWithAddressUsed(t, 80, 24, receiveAddressAt(0), false)
+	plain := stripANSI(m.View())
+	if strings.Contains(plain, "Already used") {
+		t.Fatalf("unused address view shows the reuse warning:\n%s", plain)
+	}
+}
+
+func TestReceive_WarningLineKeepsHeightStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			used := receiveModelWithAddressUsed(t, size.w, size.h, receiveAddressAt(0), true)
+			unused := receiveModelWithAddressUsed(t, size.w, size.h, receiveAddressAt(0), false)
+			usedView, unusedView := used.View(), unused.View()
+			if lipgloss.Height(usedView) != lipgloss.Height(unusedView) {
+				t.Fatalf("used view height %d != unused view height %d",
+					lipgloss.Height(usedView), lipgloss.Height(unusedView))
+			}
+			assertFits(t, usedView, size.w)
+			assertFits(t, unusedView, size.w)
+		})
+	}
+}
+
+func TestReceive_UsedFlagFallsBackToFirstUnusedIndex(t *testing.T) {
+	mock := NewMockWalletManager()
+	m := NewReceiveModel(mock)
+	model, _ := m.Update(AddressGeneratedMsg{
+		Address:    "tb1q_unknown_addr",
+		Path:       receivePathAt(2),
+		Index:      2,
+		NextUnused: true,
+	})
+	m = model.(ReceiveModel)
+	model, _ = m.Update(AddressGeneratedMsg{
+		Address:    "tb1q_older_addr",
+		Path:       receivePathAt(1),
+		Index:      1,
+		NextUnused: false,
+	})
+	m = model.(ReceiveModel)
+	if !m.addressUsed {
+		t.Fatal("address below firstUnusedIndex should be marked used when missing from accounts")
 	}
 }
 

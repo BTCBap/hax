@@ -35,7 +35,22 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		"unlock":    func(w *MockWalletManager) screenModel { return NewUnlockModel(w) },
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
 		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
-		"send":      func(w *MockWalletManager) screenModel { return NewSendModel(w, 0, nil) },
+		"receive_used": func(w *MockWalletManager) screenModel {
+			w.GetAccountsFn = func() []wallet.AccountData {
+				return []wallet.AccountData{{Addresses: []wallet.AddressData{{
+					Address: verifyTestAddress,
+					Used:    true,
+				}}}}
+			}
+			r := NewReceiveModel(w)
+			model, _ := r.Update(AddressGeneratedMsg{
+				Address: verifyTestAddress,
+				Path:    verifyTestPath,
+				Index:   0,
+			})
+			return model.(ReceiveModel)
+		},
+		"send": func(w *MockWalletManager) screenModel { return NewSendModel(w, 0, nil) },
 		"send_hwi_devices": func(w *MockWalletManager) screenModel {
 			m := NewSendModel(w, 0, nil)
 			m.showPSBTExport = true
