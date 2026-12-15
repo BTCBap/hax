@@ -49,25 +49,37 @@ func (m MainDashboardModel) handleRetrustKey(msg tea.KeyPressMsg) (screenModel, 
 	return m, tea.Batch(m.spinner.Tick, m.refreshCacheCmd())
 }
 
-func (m MainDashboardModel) renderRetrustPanel(state wallet.WalletStateSnapshot) string {
-	width := m.width - 2
+// retrustPanelWidth clamps the width of the re-trust panel to the frame.
+func retrustPanelWidth(width int) int {
+	width -= 2
 	if width > 122 {
 		width = 122
 	}
 	if width < 30 {
 		width = 30
 	}
-	box := styles.RetrustBoxStyle.Width(width)
+	return width
+}
+
+// renderRetrustPrompt renders the confirmation that shows the previous and
+// newly presented server key fingerprints. Accepting requires an explicit "y".
+func renderRetrustPrompt(pe *backend.PinMismatchError, width int) string {
+	box := styles.RetrustBoxStyle.Width(retrustPanelWidth(width))
+	body := styles.ErrorText.Render("Trust the new key for "+pe.Server+"?") + "\n\n" +
+		styles.DimText.Render("Previously trusted: ") + shortFingerprint(pe.Pinned) + "\n" +
+		styles.DimText.Render("Now presented:      ") + shortFingerprint(pe.Presented) + "\n\n" +
+		styles.NormalText.Render("Only accept if the server operator announced a key change or you\n"+
+			"checked the new fingerprint another way. An unexpected change can\n"+
+			"mean someone is intercepting your connection.") + "\n\n" +
+		styles.RenderHelp(styles.HK("y", "trust new key"), styles.HK("any other key", "cancel"))
+	return box.Render(body)
+}
+
+func (m MainDashboardModel) renderRetrustPanel(state wallet.WalletStateSnapshot) string {
+	box := styles.RetrustBoxStyle.Width(retrustPanelWidth(m.width))
 
 	if pe := m.retrustPrompt; pe != nil {
-		body := styles.ErrorText.Render("Trust the new key for "+pe.Server+"?") + "\n\n" +
-			styles.DimText.Render("Previously trusted: ") + shortFingerprint(pe.Pinned) + "\n" +
-			styles.DimText.Render("Now presented:      ") + shortFingerprint(pe.Presented) + "\n\n" +
-			styles.NormalText.Render("Only accept if the server operator announced a key change or you\n"+
-				"checked the new fingerprint another way. An unexpected change can\n"+
-				"mean someone is intercepting your connection.") + "\n\n" +
-			styles.RenderHelp(styles.HK("y", "trust new key"), styles.HK("any other key", "cancel"))
-		return box.Render(body)
+		return renderRetrustPrompt(pe, m.width)
 	}
 
 	pe := pinMismatch(state)

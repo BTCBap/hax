@@ -153,6 +153,10 @@ func (m *WalletManager) SetBackend(b backend.BitcoinBackend) error {
 	m.resetNetworkVerified()
 
 	m.invalidateBlockchainCache()
+	m.prevTxs.clear()
+	if m.state != nil {
+		m.state.ResetForBackendSwitch()
+	}
 
 	if m.unlocked {
 		if m.scanCancel != nil {

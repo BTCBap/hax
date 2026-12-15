@@ -115,6 +115,22 @@ func (s *WalletState) ResetWalletData() {
 	s.Version++
 }
 
+// ResetForBackendSwitch drops server-derived state after switching to a new
+// backend so the next sync repopulates fees, height and status from it.
+func (s *WalletState) ResetForBackendSwitch() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Status = SyncStatusConnecting
+	s.StatusMsg = ""
+	s.BlockHeight = 0
+	s.LastError = nil
+	s.LastSyncAt = time.Time{}
+	s.ReconnectAttempt = 0
+	s.NextReconnectAt = time.Time{}
+	s.FeeEstimates = nil
+	s.Version++
+}
+
 // WalletStateSnapshot is an immutable snapshot passed to UI
 // Safe to read without locks after creation
 type WalletStateSnapshot struct {

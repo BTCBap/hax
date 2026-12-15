@@ -17,6 +17,9 @@ import (
 // exhaust memory. Configs are a few KiB at most.
 const maxConfigSize = 1 << 20
 
+// maxSavedServersTotal bounds the saved server list across all networks.
+const maxSavedServersTotal = 100
+
 // DisplayUnit represents the unit for displaying Bitcoin amounts (BIP-177)
 type DisplayUnit string
 
@@ -34,6 +37,7 @@ type AppConfig struct {
 	DisplayUnit      DisplayUnit            `json:"display_unit,omitempty"`   // BIP-177 unit preference
 	GapLimit         int                    `json:"gap_limit,omitempty"`      // Address gap limit (default 20)
 	RecentServers    []backend.SavedServer  `json:"recent_servers,omitempty"` // Recently used Electrum servers
+	SavedServers     []backend.SavedServer  `json:"saved_servers,omitempty"`  // User-managed servers, per network
 	// AutoLockMinutes locks an unlocked wallet after this many idle minutes.
 	// 0 uses DefaultAutoLockMinutes; a negative value disables auto-lock.
 	AutoLockMinutes int `json:"auto_lock_minutes,omitempty"`
@@ -125,6 +129,16 @@ func (cm *ConfigManager) Load() (*AppConfig, error) {
 	if config.Backend != nil {
 		config.Backend.Network = backend.NormalizeNetwork(config.Backend.Network)
 	}
+	for i := range config.RecentServers {
+		if config.RecentServers[i].Network != "" {
+			config.RecentServers[i].Network = backend.NormalizeNetwork(config.RecentServers[i].Network)
+		}
+	}
+	for i := range config.SavedServers {
+		if config.SavedServers[i].Network != "" {
+			config.SavedServers[i].Network = backend.NormalizeNetwork(config.SavedServers[i].Network)
+		}
+	}
 
 	if result := cm.Validate(&config); !result.Valid {
 		return nil, fmt.Errorf("invalid config: %s", result.Errors[0].Message)
@@ -198,6 +212,8 @@ func (cm *ConfigManager) Validate(config *AppConfig) *ValidationResult {
 		})
 	}
 
+	cm.validateSavedServers(config.SavedServers, result)
+
 	if config.Backend == nil {
 		// A first-run config is written before the user picks a server.
 		// It is valid, just incomplete; the backend is validated once set.
@@ -238,6 +254,42 @@ func (cm *ConfigManager) validateBackend(bc *backend.BackendConfig, result *Vali
 		cm.validateElectrumConfig(bc.Electrum, result)
 	case backend.BackendTypeRPC:
 		cm.validateRPCConfig(bc.RPC, result)
+	}
+}
+
+func (cm *ConfigManager) validateSavedServers(servers []backend.SavedServer, result *ValidationResult) {
+	if len(servers) > maxSavedServersTotal {
+		result.Valid = false
+		result.Errors = append(result.Errors, ValidationError{
+			Field:   "saved_servers",
+			Message: fmt.Sprintf("Too many saved servers: %d (max %d)", len(servers), maxSavedServersTotal),
+		})
+	}
+	for i, s := range servers {
+		if err := backend.ValidateHost(s.Host); err != nil {
+			result.Valid = false
+			result.Errors = append(result.Errors, ValidationError{
+				Field:   "saved_servers.host",
+				Message: fmt.Sprintf("Invalid saved server host at index %d: %v", i, err),
+			})
+			continue
+		}
+		if s.Port <= 0 || s.Port > 65535 {
+			result.Valid = false
+			result.Errors = append(result.Errors, ValidationError{
+				Field:   "saved_servers.port",
+				Message: fmt.Sprintf("Saved server port at index %d must be between 1 and 65535", i),
+			})
+		}
+		if s.Network != "" {
+			if net := backend.NormalizeNetwork(s.Network); net != "mainnet" && net != "testnet" {
+				result.Valid = false
+				result.Errors = append(result.Errors, ValidationError{
+					Field:   "saved_servers.network",
+					Message: fmt.Sprintf("Invalid saved server network at index %d: %s", i, s.Network),
+				})
+			}
+		}
 	}
 }
 
