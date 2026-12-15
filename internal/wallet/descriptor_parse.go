@@ -583,6 +583,9 @@ func (p *descriptorParser) parseKey() (Key, int, error) {
 		}
 		if step.Kind == PathStepWildcard {
 			key.Path = append(key.Path, step)
+			if p.peek() == '/' {
+				return Key{}, start, p.errf(p.pos, "wildcard must be the final derivation step")
+			}
 			if !isKeyTerminator(p.peek()) {
 				ch := p.peek()
 				if ch == 0 {
