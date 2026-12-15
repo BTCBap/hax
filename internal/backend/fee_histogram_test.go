@@ -7,11 +7,11 @@ import (
 
 func TestElectrum_FeeHistogram(t *testing.T) {
 	f := newFakeElectrum(t)
-	f.setHandler(func(method string, _ []interface{}) (interface{}, bool) {
+	f.setHandler(func(method string, _ []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
 		if method == "mempool.get_fee_histogram" {
-			return [][]float64{{100.5, 1000}, {25, 2000}, {1.5, 500}}, true
+			return [][]float64{{100.5, 1000}, {25, 2000}, {1.5, 500}}, nil, true
 		}
-		return nil, false
+		return nil, nil, false
 	})
 	b := f.backend(t)
 
@@ -35,11 +35,11 @@ func TestElectrum_FeeHistogram(t *testing.T) {
 
 func TestElectrum_FeeHistogramEmpty(t *testing.T) {
 	f := newFakeElectrum(t)
-	f.setHandler(func(method string, _ []interface{}) (interface{}, bool) {
+	f.setHandler(func(method string, _ []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
 		if method == "mempool.get_fee_histogram" {
-			return [][]float64{}, true
+			return [][]float64{}, nil, true
 		}
-		return nil, false
+		return nil, nil, false
 	})
 	b := f.backend(t)
 
@@ -75,11 +75,11 @@ func TestElectrum_FeeHistogramRejectsMalformed(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeElectrum(t)
-			f.setHandler(func(method string, _ []interface{}) (interface{}, bool) {
+			f.setHandler(func(method string, _ []interface{}) (interface{}, *fakeElectrumRPCError, bool) {
 				if method == "mempool.get_fee_histogram" {
-					return tc.result, true
+					return tc.result, nil, true
 				}
-				return nil, false
+				return nil, nil, false
 			})
 			b := f.backend(t)
 			if _, err := b.FeeHistogram(); err == nil {
