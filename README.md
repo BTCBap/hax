@@ -35,15 +35,17 @@
 ## Features
 
 - **HD wallets:** BIP32/BIP39 with BIP44 legacy, BIP49 nested SegWit, BIP84 native SegWit, and BIP86 Taproot accounts, plus an optional BIP39 passphrase stored only inside the encrypted wallet file
-- **PSBT (BIP174):** create, import, export, sign, finalize, and broadcast, including animated QR (UR / BBQr) for air-gapped signers
+- **PSBT (BIP174):** create, import, export, sign, finalize, and broadcast, including animated single-part and multi-part QR (UR / BBQr) for air-gapped signers
 - **Hardware wallets:** Coldcard, Trezor, Ledger, BitBox02, Jade, and KeepKey through [HWI](https://github.com/bitcoin-core/HWI), with on-device address verification
-- **Multisig:** BIP48 P2WSH, P2SH-P2WSH, and P2SH wallets with Sparrow-compatible descriptor import and export
-- **Coin control:** Branch-and-Bound selection, frozen coins, send-all, batch payments, and dust and fee-anomaly warnings at review
-- **Fee bumping:** RBF and CPFP for pending transactions, plus a PSBT inspector before every signature
-- **Backends:** Electrum with TLS and optional Tor SOCKS5, or your own Bitcoin Core node over JSON-RPC (`-blockfilterindex=1` for full history)
-- **Payments and labels:** BIP21 `bitcoin:` links fill the address, amount, and label; BIP-329 labels cover transactions and addresses, with searchable history and Koinly CSV export
+- **Multisig:** BIP48 P2WSH, P2SH-P2WSH, and P2SH wallets, watch-only and multisig descriptor import, and per-account descriptor export
+- **Coin control:** Branch-and-Bound selection with confirmed coins preferred, frozen coins in UTXOs and Send, UTXO search, send-all, batch payments, and a send-review privacy check with dust and fee-anomaly warnings
+- **Fee bumping:** RBF and CPFP for pending transactions, fee estimates with their source and age, a mempool fee histogram, and a PSBT inspector before every signature
+- **Backends:** Electrum with TLS and optional Tor SOCKS5, or your own Bitcoin Core node over JSON-RPC (`-blockfilterindex=1` for full history) with cookie-file authentication; connection setup and diagnostics are in Settings, and explorer links are configurable or can be turned off
+- **Payments and labels:** BIP21 `bitcoin:` links fill the address, amount, and label; BIP-329 labels cover transactions, addresses, and inputs (with spent-from labels), with searchable history and Koinly CSV export
+- **Message signing:** BIP322 simple message signatures with a selected address (native SegWit and Taproot seed wallets)
+- **Wallet switching:** `L` locks the current wallet and lets you choose another from the unlock screen
 - **Encrypted at rest:** AES-256-GCM with an Argon2id key (64 MiB, t=3, p=4); older PBKDF2 wallets migrate on unlock, and files are `0600` in a `0700` directory
-- **Networks:** mainnet and testnet4, with addresses validated against the wallet's network
+- **Networks:** mainnet and testnet4, with addresses validated against the wallet's network; test-network wallets show a TESTNET4 tag and mainnet shows no network badge
 
 ## Install
 
@@ -75,9 +77,9 @@ Run: type `hax`.
 
 ## Quick start
 
-1. Run `hax` and pick a network and a backend: Electrum or Bitcoin Core RPC.
-2. Create a wallet or restore one from a seed. Write the seed on paper and keep it offline.
-3. Try testnet4 first. A faucet is at [mempool.space/testnet4/faucet](https://mempool.space/testnet4/faucet).
+1. Run `hax` and pick a network.
+2. Create a wallet or restore one from a seed, descriptor, or existing wallet file. Write the seed on paper and keep it offline.
+3. hax connects to Electrum by default; switch to Bitcoin Core or another server in Settings. Try testnet4 first. A faucet is at [mempool.space/testnet4/faucet](https://mempool.space/testnet4/faucet).
 
 Usage, key bindings, and configuration are in [docs/usage.md](docs/usage.md).
 
