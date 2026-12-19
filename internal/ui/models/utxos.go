@@ -132,6 +132,13 @@ type UTXOsModel struct {
 	err           error
 	chainHeight   int64
 
+	// Summary totals computed once per data/freeze change instead of scanning
+	// every coin on each render.
+	summaryTotal       api.Satoshi
+	summaryMempool     api.Satoshi
+	summaryFrozen      api.Satoshi
+	summaryFrozenCount int
+
 	// Current page
 	page         []utxoDisplayRow
 	selectedIdx  int
@@ -521,10 +528,13 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 
 	changeAddresses := m.changeAddresses()
 	allRows := make([]utxoDisplayRow, 0, len(m.utxos))
+	var summaryTotal, summaryMempool, summaryFrozen api.Satoshi
+	summaryFrozenCount := 0
 	for _, utxo := range m.utxos {
+		frozen := m.walletManager.IsUTXOFrozen(utxo.TxID, utxo.Vout)
 		row := utxoDisplayRow{
 			utxo:      utxo,
-			frozen:    m.walletManager.IsUTXOFrozen(utxo.TxID, utxo.Vout),
+			frozen:    frozen,
 			blockTime: utxoBlockTime(utxo, blockTimes),
 		}
 		if tx, ok := txByID[utxo.TxID]; ok && int(utxo.Vout) < len(tx.Vout) {
@@ -532,8 +542,20 @@ func (m *UTXOsModel) sortAndUpdateTable() {
 		}
 		row.change = changeAddresses[strings.ToLower(row.address)]
 		row.label = sanitizeLine(m.walletManager.GetTransactionLabel(utxo.TxID))
+		summaryTotal += utxo.Value
+		if !utxo.Status.Confirmed {
+			summaryMempool += utxo.Value
+		}
+		if frozen {
+			summaryFrozen += utxo.Value
+			summaryFrozenCount++
+		}
 		allRows = append(allRows, row)
 	}
+	m.summaryTotal = summaryTotal
+	m.summaryMempool = summaryMempool
+	m.summaryFrozen = summaryFrozen
+	m.summaryFrozenCount = summaryFrozenCount
 
 	filteredRows := allRows
 	if m.filterText != "" {
@@ -746,18 +768,10 @@ func formatUTXOAge(row utxoDisplayRow) string {
 }
 
 func (m UTXOsModel) summaryLine(displayUnit wallet.DisplayUnit) string {
-	var total, mempool, frozen api.Satoshi
-	frozenCount := 0
-	for _, utxo := range m.utxos {
-		total += utxo.Value
-		if !utxo.Status.Confirmed {
-			mempool += utxo.Value
-		}
-		if m.walletManager.IsUTXOFrozen(utxo.TxID, utxo.Vout) {
-			frozen += utxo.Value
-			frozenCount++
-		}
-	}
+	total := m.summaryTotal
+	mempool := m.summaryMempool
+	frozen := m.summaryFrozen
+	frozenCount := m.summaryFrozenCount
 
 	totalStr := maskAmount(wallet.FormatAmountCompact(total, displayUnit), m.stealth)
 	// Mempool and frozen already follow the total, so they drop the unit to

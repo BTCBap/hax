@@ -55,6 +55,8 @@ type WalletData struct {
 	TransactionLabels map[string]string `json:"transaction_labels,omitempty"` // TxID -> Label mapping (BIP-329)
 	// FrozenOutputs holds "txid:vout" of coins the wallet must not spend.
 	FrozenOutputs map[string]bool `json:"frozen_outputs,omitempty"`
+	// InputLabels holds "txid:vin" -> label of the curated coin spent by that input (BIP-329).
+	InputLabels map[string]string `json:"input_labels,omitempty"`
 
 	// Multisig configuration (nil for single-sig wallets)
 	Multisig *MultisigWalletConfig `json:"multisig,omitempty"`

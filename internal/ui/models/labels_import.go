@@ -37,6 +37,7 @@ type bip329Preview struct {
 	Tx     int
 	Addr   int
 	Output int
+	Input  int
 	Frozen int
 }
 
@@ -48,11 +49,12 @@ func (p bip329Preview) empty() bool {
 }
 
 func (p bip329Preview) summary() string {
-	return fmt.Sprintf("%d %s · %d %s · %d %s (%d frozen)",
+	return fmt.Sprintf("%d %s · %d %s · %d %s (%d frozen) · %d %s",
 		p.Tx, pluralWord(p.Tx, "tx label", "tx labels"),
 		p.Addr, pluralWord(p.Addr, "address label", "address labels"),
 		p.Output, pluralWord(p.Output, "output", "outputs"),
-		p.Frozen)
+		p.Frozen,
+		p.Input, pluralWord(p.Input, "input label", "input labels"))
 }
 
 // pluralWord picks the form that matches count.
@@ -102,6 +104,10 @@ func previewBIP329(data string) (bip329Preview, error) {
 				if !*rec.Spendable {
 					p.Frozen++
 				}
+			}
+		case "input":
+			if rec.Label != nil {
+				p.Input++
 			}
 		}
 	}

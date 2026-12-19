@@ -153,7 +153,7 @@ func TestCharacterization_SetupFormFieldBlocks(t *testing.T) {
 			name: "descriptor import review",
 			step: StepMultisigImportReview,
 			view: func(m WalletSetupModel) string { return m.viewMultisigImportReview() },
-			want: "                              \n  Review Imported Descriptor  \n                              \n\n╭──────────────────────────────────╮\n│                                  │\n│  Type: Single-sig (Watch-only)   │\n│  Script: Native SegWit (P2WPKH)  │\n│  Fingerprint: aabbccdd           │\n│                                  │\n╰──────────────────────────────────╯\n                                    \n\nXpub: xpub661MyMwAqRbcFtXg...Mg7usUDFdp6W1EGMcet8\n\nWallet name:                               \n> abc                                      \n\nenter create wallet • esc back",
+			want: "                              \n  Review Imported Descriptor  \n                              \n\n╭──────────────────────────────────╮\n│                                  │\n│  Type: Single-sig (Watch-only)   │\n│  Script: Native SegWit (P2WPKH)  │\n│  Fingerprint: aabbccdd           │\n│                                  │\n╰──────────────────────────────────╯\n                                    \n\nXpub: xpub661MyMwAqRbcFtXg...Mg7usUDFdp6W1EGMcet8\nDerivation: unknown\nFirst address: \n\n\nWatch-only: no seed phrase is stored, signing needs your device.\n\n\n\n\n\nWallet name:                               \n> abc                                      \n\nenter create wallet • esc back",
 		},
 	}
 

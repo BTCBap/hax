@@ -21,10 +21,24 @@ type choiceOption struct {
 // does not shift it when the cursor moves. Only the highlighted row shows its
 // description, to the right of the name; the other rows are padded in place.
 func renderChoiceMenu(options []choiceOption, cursor int) string {
+	return renderChoiceMenuFit(options, cursor, 0)
+}
+
+// renderChoiceMenuFit is renderChoiceMenu constrained to maxWidth cells.
+// A non-positive maxWidth means no limit. Descriptions are truncated to keep
+// every row within the terminal so centering cannot shift or overflow.
+func renderChoiceMenuFit(options []choiceOption, cursor, maxWidth int) string {
 	nameWidth, descWidth := 0, 0
 	for _, opt := range options {
 		nameWidth = max(nameWidth, lipgloss.Width(opt.name)+lipgloss.Width(opt.check))
 		descWidth = max(descWidth, lipgloss.Width(opt.desc))
+	}
+	if maxWidth > 0 {
+		available := maxWidth - (2 + nameWidth + 2)
+		if available < 0 {
+			available = 0
+		}
+		descWidth = min(descWidth, available)
 	}
 
 	var b strings.Builder
@@ -38,7 +52,7 @@ func renderChoiceMenu(options []choiceOption, cursor int) string {
 			style = styles.SelectedItemStyle
 			padding := nameWidth - lipgloss.Width(opt.name) - lipgloss.Width(opt.check)
 			name = opt.name + opt.check + strings.Repeat(" ", padding)
-			desc = opt.desc
+			desc = truncateDisplay(opt.desc, descWidth)
 		}
 		b.WriteString(style.Render(marker + name))
 		if descWidth > 0 {

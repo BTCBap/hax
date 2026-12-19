@@ -167,6 +167,8 @@ type NavigateMsg struct {
 	FeeBumpTxID string
 	// FeeBumpRate pre-fills the speed-up fee step when non-zero.
 	FeeBumpRate float64
+	// PendingTxID marks a just-broadcast transaction to highlight on the dashboard.
+	PendingTxID string
 }
 
 // Navigate returns a Cmd that navigates to a new screen
@@ -403,15 +405,19 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			isNewModel = true
 		case StateSend:
 			state := m.walletManager.GetState()
+			var sendModel SendModel
 			if msg.FeeBumpTxID != "" {
 				if msg.FeeBumpRate > 0 {
-					m.sendModel = NewFeeBumpModelWithRate(m.walletManager, msg.FeeBumpTxID, msg.FeeBumpRate, state.Balance, state.UTXOs)
+					sendModel = NewFeeBumpModelWithRate(m.walletManager, msg.FeeBumpTxID, msg.FeeBumpRate, state.Balance, state.UTXOs)
 				} else {
-					m.sendModel = NewFeeBumpModel(m.walletManager, msg.FeeBumpTxID, state.Balance, state.UTXOs)
+					sendModel = NewFeeBumpModel(m.walletManager, msg.FeeBumpTxID, state.Balance, state.UTXOs)
 				}
 			} else {
-				m.sendModel = NewSendModel(m.walletManager, state.Balance, state.UTXOs)
+				sendModel = NewSendModel(m.walletManager, state.Balance, state.UTXOs)
 			}
+			sendModel.configManager = m.configManager
+			sendModel.resolveFeeSource()
+			m.sendModel = sendModel
 			m.sendModel = applyExplorerURL(m.sendModel, m.explorerURLSetting())
 			isNewModel = true
 		case StateTransactionHistory:
@@ -461,6 +467,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.setActiveModel(msg.Target, sized)
 			}
 			m.setActiveModel(msg.Target, applyStealth(m.getActiveModel(), m.stealth))
+			if msg.Target == StateMainDashboard {
+				m.highlightDashboardPendingTx(msg.PendingTxID)
+			}
 			if initializer, ok := m.getActiveModel().(interface{ Init() tea.Cmd }); ok {
 				return updateAlertAndReturn(initializer.Init())
 			}
@@ -471,6 +480,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				var updated screenModel
 				updated, activeCmd = activeModel.Update(ScreenActiveMsg{})
 				m.setActiveModel(msg.Target, updated)
+				if msg.Target == StateMainDashboard {
+					m.highlightDashboardPendingTx(msg.PendingTxID)
+				}
 				if activeCmd != nil {
 					return updateAlertAndReturn(activeCmd)
 				}
@@ -860,6 +872,19 @@ func (m RootModel) getActiveModel() screenModel {
 		return m.helpModel
 	default:
 		return nil
+	}
+}
+
+// highlightDashboardPendingTx marks txID on the dashboard for a one-time landing highlight.
+func (m *RootModel) highlightDashboardPendingTx(txID string) {
+	if txID == "" || m.mainDashboardModel == nil {
+		return
+	}
+	switch dash := m.mainDashboardModel.(type) {
+	case MainDashboardModel:
+		m.mainDashboardModel = dash.highlightPendingTx(txID)
+	case *MainDashboardModel:
+		*dash = dash.highlightPendingTx(txID)
 	}
 }
 

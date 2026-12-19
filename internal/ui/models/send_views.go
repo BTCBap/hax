@@ -513,7 +513,26 @@ func (m SendModel) viewFeeSelection() string {
 		)
 	}
 
-	return header + "\n" + subtitle + "\n" + menu + "\n" + help
+	width := m.width
+	if width <= 0 {
+		width = 80
+	}
+	sourceLine := styles.DimText.Render(truncateDisplay(m.feeSourceLine(time.Now()), width))
+
+	return header + "\n" + subtitle + "\n" + sourceLine + menu + "\n" + help
+}
+
+// feeSourceLine names the server the estimates came from and their age. It
+// always yields one line so the fee step keeps a stable height.
+func (m SendModel) feeSourceLine(now time.Time) string {
+	source := sanitizeServerLabel(m.feeServerName)
+	if source == "" {
+		source = "selected backend"
+	}
+	if m.feeUpdatedAt.IsZero() {
+		return "Estimates from " + source
+	}
+	return fmt.Sprintf("Estimates from %s · %s", source, feesUpdatedLabel(now, m.feeUpdatedAt))
 }
 
 // optionFee is the fee shown next to a feerate in the fee menu.
@@ -908,6 +927,7 @@ func (m SendModel) viewComplete() string {
 		addrSection,
 		"",
 		renderRow("Fee:", fmt.Sprintf("%d sats", m.estimatedFee)),
+		styles.WarningText.Render("○ Pending · waiting for the first confirmation"),
 		"",
 		renderRow("Transaction ID:", ""),
 		styles.HighlightText.Render(m.txID),

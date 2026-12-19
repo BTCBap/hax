@@ -153,3 +153,49 @@ func TestTransactionSentScreenExplorerOff(t *testing.T) {
 		t.Fatalf("after open key screen has %d newlines, want %d", got, want)
 	}
 }
+
+func TestTransactionSentPendingChip(t *testing.T) {
+	const chip = "○ Pending · waiting for the first confirmation"
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{
+		{"80x24", 80, 24},
+		{"120x40", 120, 40},
+	} {
+		t.Run(size.name, func(t *testing.T) {
+			m := newSentTestModel(t, wallet.NetworkTestnet, size.w)
+			m.height = size.h
+			view := m.View()
+			plain := ansi.Strip(view)
+			if !strings.Contains(plain, chip) {
+				t.Fatalf("pending chip missing:\n%s", plain)
+			}
+			if got := strings.Count(plain, chip); got != 1 {
+				t.Fatalf("pending chip appears %d times, want 1:\n%s", got, plain)
+			}
+			assertFits(t, view, size.w)
+		})
+	}
+}
+
+func TestSendCompleteReturnCarriesPendingTxID(t *testing.T) {
+	for _, key := range []tea.KeyPressMsg{keyRune('q'), keyCode(tea.KeyEscape)} {
+		m := newSentTestModel(t, wallet.NetworkTestnet, 80)
+		_, cmd := m.Update(key)
+		if cmd == nil {
+			t.Fatalf("%q returned no command", key.String())
+		}
+		msg := extractMsg(cmd)
+		nav, ok := msg.(NavigateMsg)
+		if !ok {
+			t.Fatalf("%q produced %T, want NavigateMsg", key.String(), msg)
+		}
+		if nav.Target != StateMainDashboard {
+			t.Fatalf("%q navigated to %v, want dashboard", key.String(), nav.Target)
+		}
+		if nav.PendingTxID != sentTestTxID {
+			t.Fatalf("%q PendingTxID = %q, want %q", key.String(), nav.PendingTxID, sentTestTxID)
+		}
+	}
+}

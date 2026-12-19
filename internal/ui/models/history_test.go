@@ -439,3 +439,72 @@ func TestHistory_ExplorerOffShowsStatus(t *testing.T) {
 		t.Fatalf("open key did not show explorer-off status:\n%s", view)
 	}
 }
+
+func TestHistory_SearchCacheInvalidatesOnLabelEdit(t *testing.T) {
+	m, mock := newTestHistory(t)
+	labels := map[string]string{"aabbccdd1234567890": "Coffee"}
+	mock.GetTransactionLabelFn = func(txid string) string { return labels[txid] }
+	mock.SetTransactionLabelFn = func(txid, label string) error {
+		labels[txid] = label
+		return nil
+	}
+
+	model, _ := m.Update(TransactionsMsg{Transactions: sampleTransactions(), BlockHeight: 200})
+	updated := model.(TransactionHistoryModel)
+	updated.searchQuery = "coffee"
+	updated.updateTableData()
+	if len(updated.filteredTransactions) != 1 {
+		t.Fatalf("expected 1 label match before edit, got %d", len(updated.filteredTransactions))
+	}
+
+	updated.editMode = true
+	updated.editTxID = "aabbccdd1234567890"
+	updated.labelInput.SetValue("Rent")
+	model, _ = updated.Update(keyCode(tea.KeyEnter))
+	updated = model.(TransactionHistoryModel)
+
+	updated.searchQuery = "coffee"
+	updated.updateTableData()
+	if len(updated.filteredTransactions) != 0 {
+		t.Fatalf("expected old label search to miss after edit, got %d", len(updated.filteredTransactions))
+	}
+	updated.searchQuery = "rent"
+	updated.updateTableData()
+	if len(updated.filteredTransactions) != 1 {
+		t.Fatalf("expected new label search to match after edit, got %d", len(updated.filteredTransactions))
+	}
+}
+
+func TestHistory_SearchCacheInvalidatesOnSync(t *testing.T) {
+	m, mock := newTestHistory(t)
+	mock.GetTransactionLabelFn = func(string) string { return "" }
+
+	model, _ := m.Update(TransactionsMsg{Transactions: sampleTransactions()[:1], BlockHeight: 100})
+	updated := model.(TransactionHistoryModel)
+	updated.searchQuery = "newtx"
+	updated.updateTableData()
+	if len(updated.filteredTransactions) != 0 {
+		t.Fatalf("expected no match before sync, got %d", len(updated.filteredTransactions))
+	}
+
+	newTx := api.Transaction{
+		TxID:   "newtx0000000000000001",
+		Vout:   []api.Vout{{ScriptpubkeyAddress: "external_dest", Value: 1000}},
+		Status: api.Status{Confirmed: true, BlockHeight: 101, BlockTime: time.Now().Unix()},
+	}
+	model, _ = updated.Update(StateChangedMsg{
+		State: wallet.WalletStateSnapshot{
+			Transactions: append(append([]api.Transaction(nil), updated.transactions...), newTx),
+			BlockHeight:  101,
+		},
+	})
+	updated = model.(TransactionHistoryModel)
+	updated.searchQuery = "newtx"
+	updated.updateTableData()
+	if len(updated.filteredTransactions) != 1 {
+		t.Fatalf("expected synced transaction to match search, got %d", len(updated.filteredTransactions))
+	}
+	if updated.filteredTransactions[0].TxID != newTx.TxID {
+		t.Fatalf("expected %s, got %s", newTx.TxID, updated.filteredTransactions[0].TxID)
+	}
+}
