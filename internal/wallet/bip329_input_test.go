@@ -14,7 +14,7 @@ func labelTestWallet(t *testing.T) (*WalletManager, []string) {
 	m := newBumpTestManager(t, AddressTypeSegWitNative, b)
 	var addrs []string
 	for i := 0; i < 3; i++ {
-		addr, err := m.GetNewAddress(0)
+		addr, _, err := m.GetAddressByIndex(0, uint32(i))
 		if err != nil {
 			t.Fatal(err)
 		}
