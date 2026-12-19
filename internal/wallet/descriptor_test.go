@@ -318,3 +318,125 @@ func TestParseDescriptor_RejectsBadChecksum(t *testing.T) {
 		t.Fatalf("valid checksum rejected: %v", err)
 	}
 }
+
+func TestParseDescriptor_ReportsNetwork(t *testing.T) {
+	mainXpub := descriptorTestXpub(NetworkMainnet, 1)
+	testXpub := descriptorTestXpub(NetworkTestnet, 2)
+	cases := []struct {
+		name    string
+		input   string
+		network string
+	}{
+		{"single mainnet", fmt.Sprintf("wpkh([aabbccdd/84h/0h/0h]%s/0/*)", mainXpub), NetworkMainnet},
+		{"single testnet", fmt.Sprintf("wpkh([aabbccdd/84h/1h/0h]%s/0/*)", testXpub), NetworkTestnet},
+		{"multisig mainnet", fmt.Sprintf("wsh(sortedmulti(1,%s,%s))", mainXpub, mainXpub), NetworkMainnet},
+		{"multisig testnet", fmt.Sprintf("wsh(sortedmulti(1,%s,%s))", testXpub, testXpub), NetworkTestnet},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := ParseDescriptor(tc.input)
+			if err != nil {
+				t.Fatalf("ParseDescriptor() error = %v", err)
+			}
+			if result.Network != tc.network {
+				t.Fatalf("Network = %q, want %q", result.Network, tc.network)
+			}
+		})
+	}
+}
+
+func TestDescriptorFirstReceiveAddressBIP84(t *testing.T) {
+	const mnemonic = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	seed, err := MnemonicToSeed(mnemonic, "")
+	if err != nil {
+		t.Fatalf("MnemonicToSeed() error = %v", err)
+	}
+	hd, err := NewHDWallet(seed, false)
+	if err != nil {
+		t.Fatalf("NewHDWallet() error = %v", err)
+	}
+	xpub, err := hd.GetExtendedPublicKey(0, AddressTypeSegWitNative)
+	if err != nil {
+		t.Fatalf("GetExtendedPublicKey() error = %v", err)
+	}
+	descriptor := fmt.Sprintf("wpkh([73c5da0a/84h/0h/0h]%s/0/*)", xpub)
+	result, err := ParseDescriptor(descriptor)
+	if err != nil {
+		t.Fatalf("ParseDescriptor() error = %v", err)
+	}
+	if result.Network != NetworkMainnet {
+		t.Fatalf("Network = %q, want %q", result.Network, NetworkMainnet)
+	}
+	got, err := result.FirstReceiveAddress(NetworkMainnet)
+	if err != nil {
+		t.Fatalf("FirstReceiveAddress() error = %v", err)
+	}
+	const want = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+	if got != want {
+		t.Fatalf("FirstReceiveAddress() = %q, want %q", got, want)
+	}
+	params, err := ParamsForNetwork(NetworkMainnet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct, err := DeriveAddressFromXpub(xpub, 0, 0, AddressTypeSegWitNative, params)
+	if err != nil {
+		t.Fatalf("DeriveAddressFromXpub() error = %v", err)
+	}
+	if got != direct {
+		t.Fatalf("FirstReceiveAddress() = %q, DeriveAddressFromXpub() = %q", got, direct)
+	}
+}
+
+func TestDescriptorFirstReceiveAddressTestnetAndMultisig(t *testing.T) {
+	testXpub := deriveTestXpub(t)
+	singleDescriptor := fmt.Sprintf("wpkh([73c5da0a/84h/1h/0h]%s/0/*)", testXpub)
+	// The BIP48 xpub is still a valid testnet extended key for a wpkh preview.
+	result, err := ParseDescriptor(singleDescriptor)
+	if err != nil {
+		t.Fatalf("ParseDescriptor(single) error = %v", err)
+	}
+	params, err := ParamsForNetwork(NetworkTestnet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := DeriveAddressFromXpub(testXpub, 0, 0, AddressTypeSegWitNative, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := result.FirstReceiveAddress(NetworkTestnet)
+	if err != nil {
+		t.Fatalf("FirstReceiveAddress(single) error = %v", err)
+	}
+	if got != want {
+		t.Fatalf("FirstReceiveAddress(single) = %q, want %q", got, want)
+	}
+
+	multiDescriptor := fmt.Sprintf("wsh(sortedmulti(2,[73c5da0a/48h/1h/0h/2h]%s,[a1b2c3d4/48h/1h/0h/2h]%s))", testXpub, testXpub)
+	multiResult, err := ParseDescriptor(multiDescriptor)
+	if err != nil {
+		t.Fatalf("ParseDescriptor(multisig) error = %v", err)
+	}
+	multiGot, err := multiResult.FirstReceiveAddress(NetworkTestnet)
+	if err != nil {
+		t.Fatalf("FirstReceiveAddress(multisig) error = %v", err)
+	}
+	pubKey, err := DeriveChildPubKey(testXpub, 0, 0, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	multiWant, _, err := GenerateMultisigAddress(&MultisigConfig{
+		M:          2,
+		N:          2,
+		ScriptType: MultisigNativeSegwit,
+	}, [][]byte{pubKey, pubKey}, params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if multiGot != multiWant {
+		t.Fatalf("FirstReceiveAddress(multisig) = %q, want %q", multiGot, multiWant)
+	}
+	if _, err := result.FirstReceiveAddress("bogus"); err == nil {
+		t.Fatal("FirstReceiveAddress() expected error for unknown network")
+	}
+}

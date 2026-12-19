@@ -15,6 +15,8 @@ type ConnectionDiagnostics = wallet.ConnectionDiagnostics
 type WalletService interface {
 	// State
 	GetState() wallet.WalletStateSnapshot
+	// GetStateHeader returns state metadata without copying transactions or UTXOs.
+	GetStateHeader() wallet.WalletStateSnapshot
 	GetStatePtr() *wallet.WalletState
 	IsUnlocked() bool
 	GetWalletName() string
@@ -69,6 +71,7 @@ type WalletService interface {
 	SyncAddressUsage(accountIndex uint32) error
 	GetNextUnusedReceiveIndex() uint32
 	IsAddressScanned() bool
+	SignMessage(address, message string) (string, error)
 
 	// Sync & balance
 	StartBackgroundSync()
@@ -121,6 +124,7 @@ type WalletService interface {
 	SetTransactionLabel(txid, label string) error
 	GetAddressLabel(address string) string
 	SetAddressLabel(address, label string) error
+	GetSpentCoinLabel(txid string, vin uint32, prevTxID, prevAddr string) string
 	ExportLabelsBIP329() (string, error)
 	ImportLabelsBIP329(data string) (int, error)
 	ExportKoinly(transactions []api.Transaction) (string, error)
@@ -135,6 +139,8 @@ type WalletService interface {
 	// Export
 	ExportDescriptor(accountIndex uint32) (string, error)
 	ExportDescriptorUR() (string, error)
+	ExportDescriptorURForAccount(accountIndex uint32) (string, error)
+	ExportAllDescriptors() ([]wallet.AccountDescriptor, error)
 	ExportMultisigConfig() ([]byte, error)
 	ExportColdcardMultisig() (string, error)
 	ExportUnifiedBackup() ([]byte, error)

@@ -423,3 +423,44 @@ func TestDashboard_PendingLandingHighlight(t *testing.T) {
 		t.Fatal("post-sync highlight view differs from baseline")
 	}
 }
+
+func TestDashboard_AddressCacheRefreshesOnSyncAndActivation(t *testing.T) {
+	tx := api.Transaction{
+		TxID:   "t1",
+		Vin:    []api.Vin{{Prevout: &api.Vout{ScriptpubkeyAddress: "new_addr", Value: 5000}}},
+		Status: api.Status{Confirmed: true, BlockTime: 100},
+	}
+	state := wallet.WalletStateSnapshot{
+		Status:       wallet.SyncStatusSynced,
+		Transactions: []api.Transaction{tx},
+	}
+	var accounts []wallet.AccountData
+	mock := NewMockWalletManager()
+	mock.GetStateFn = func() wallet.WalletStateSnapshot { return state }
+	mock.GetAccountsFn = func() []wallet.AccountData { return accounts }
+
+	m := NewMainDashboardModel(mock, nil)
+	m.width, m.height = 120, 40
+	m.loading = false
+	if got := m.analyzeTransactionSimple(tx, m.ourAddresses).Type; got != "↓ IN" {
+		t.Fatalf("before refresh type = %q, want IN", got)
+	}
+
+	accounts = []wallet.AccountData{{
+		Addresses: []wallet.AddressData{{Address: "new_addr"}},
+	}}
+	updated, _ := m.Update(StateChangedMsg{State: state})
+	m = updated.(MainDashboardModel)
+	if got := m.analyzeTransactionSimple(tx, m.ourAddresses).Type; got != "↑ OUT" {
+		t.Fatalf("after sync type = %q, want OUT", got)
+	}
+
+	accounts = []wallet.AccountData{{
+		Addresses: []wallet.AddressData{{Address: "other_addr"}},
+	}}
+	updated, _ = m.Update(ScreenActiveMsg{})
+	m = updated.(MainDashboardModel)
+	if got := m.analyzeTransactionSimple(tx, m.ourAddresses).Type; got != "↓ IN" {
+		t.Fatalf("after activation type = %q, want IN", got)
+	}
+}
