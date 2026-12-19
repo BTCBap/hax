@@ -12,22 +12,24 @@ import (
 // enumerateHWIDevices lists connected hardware wallets via HWI
 func (m SendModel) enumerateHWIDevices() tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 
 	return func() tea.Msg {
 		devices, err := walletMgr.ListHardwareWallets()
-		return HWIEnumerateMsg{Devices: devices, Err: err}
+		return HWIEnumerateMsg{Devices: devices, Err: err, Session: session}
 	}
 }
 
 // signWithHWI signs the PSBT using the selected hardware wallet
 func (m SendModel) signWithHWI(device wallet.HardwareDevice) tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	psbtBase64 := m.psbtBase64
 
 	return func() tea.Msg {
 		signedPSBT, err := walletMgr.SignPSBTWithHardwareWallet(psbtBase64, device)
 		if err != nil {
-			return HWISignMsg{Err: err}
+			return HWISignMsg{Err: err, Session: session}
 		}
 
 		// Parse the signed PSBT to count signatures. It must describe the
@@ -35,14 +37,14 @@ func (m SendModel) signWithHWI(device wallet.HardwareDevice) tea.Cmd {
 		// or device could otherwise return signatures over other outputs.
 		original, err := walletMgr.ImportPSBTFromBase64(psbtBase64)
 		if err != nil {
-			return HWISignMsg{Err: fmt.Errorf("failed to read the PSBT that was sent: %w", err)}
+			return HWISignMsg{Err: fmt.Errorf("failed to read the PSBT that was sent: %w", err), Session: session}
 		}
 		result, err := walletMgr.ImportPSBTFromBase64(signedPSBT)
 		if err != nil {
-			return HWISignMsg{Err: fmt.Errorf("failed to parse signed PSBT: %w", err)}
+			return HWISignMsg{Err: fmt.Errorf("failed to parse signed PSBT: %w", err), Session: session}
 		}
 		if !wallet.SameUnsignedTransaction(original.Packet, result.Packet) {
-			return HWISignMsg{Err: fmt.Errorf("hardware wallet returned a different transaction; refusing it")}
+			return HWISignMsg{Err: fmt.Errorf("hardware wallet returned a different transaction; refusing it"), Session: session}
 		}
 
 		sigsAdded := wallet.CountPSBTSigners(result.Packet)
@@ -51,6 +53,7 @@ func (m SendModel) signWithHWI(device wallet.HardwareDevice) tea.Cmd {
 			SignedPSBT: signedPSBT,
 			SigsAdded:  sigsAdded,
 			Err:        nil,
+			Session:    session,
 		}
 	}
 }

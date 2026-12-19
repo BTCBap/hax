@@ -66,7 +66,13 @@ type NewBlockNotification struct {
 // StateChangedMsg broadcasts wallet state updates to screen models.
 type StateChangedMsg struct {
 	State wallet.WalletStateSnapshot
+	// Session is the wallet session that produced the update.
+	Session int
 }
+
+// SwitchWalletMsg asks root to lock the current wallet and return to the
+// wallet selection list.
+type SwitchWalletMsg struct{}
 
 // StealthToggledMsg tells screen models whether balances and amounts are hidden.
 type StealthToggledMsg struct {
@@ -279,6 +285,92 @@ func (m RootModel) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+// walletDataMsgSession returns the wallet session stamped on messages that
+// carry wallet-scoped async results.
+func walletDataMsgSession(msg tea.Msg) (int, bool) {
+	switch msg := msg.(type) {
+	case BalanceMsg:
+		return msg.Session, true
+	case StateChangedMsg:
+		return msg.Session, true
+	case TransactionsMsg:
+		return msg.Session, true
+	case PostBroadcastRefreshDoneMsg:
+		return msg.Session, true
+	case BalanceChangeMsg:
+		return msg.Session, true
+	case FeeEstimatesMsg:
+		return msg.Session, true
+	case UTXOsMsg:
+		return msg.Session, true
+	case FeesMsg:
+		return msg.Session, true
+	case FeeHistogramMsg:
+		return msg.Session, true
+	case ConnectionDiagnosticsMsg:
+		return msg.Session, true
+	case AddressGeneratedMsg:
+		return msg.Session, true
+	case HWIVerifyMsg:
+		return msg.Session, true
+	case SpeedUpFeeEstimatesMsg:
+		return msg.Session, true
+	case QRFrameTickMsg:
+		return msg.Session, true
+	case TxPreviewMsg:
+		return msg.Session, true
+	case BroadcastMsg:
+		return msg.Session, true
+	case PSBTExportMsg:
+		return msg.Session, true
+	case RawHexExportMsg:
+		return msg.Session, true
+	case PSBTFileMsg:
+		return msg.Session, true
+	case HWIEnumerateMsg:
+		return msg.Session, true
+	case HWISignMsg:
+		return msg.Session, true
+	case FeeBumpInfoMsg:
+		return msg.Session, true
+	case WalletListMsg:
+		return msg.Session, true
+	case UnlockResultMsg:
+		return msg.Session, true
+	case SyncResultMsg:
+		return msg.Session, true
+	}
+	return 0, false
+}
+
+func isUnlockScreenMsg(msg tea.Msg) bool {
+	switch msg.(type) {
+	case WalletListMsg, UnlockResultMsg, SyncResultMsg:
+		return true
+	}
+	return false
+}
+
+// dropWalletSessionMsg reports whether a wallet-scoped async result belongs to
+// an earlier wallet session or arrived while no wallet screen is active.
+func (m RootModel) dropWalletSessionMsg(msg tea.Msg) bool {
+	session, ok := walletDataMsgSession(msg)
+	if !ok {
+		return false
+	}
+	if session != 0 && session != walletSessionOf(m.walletManager) {
+		return true
+	}
+	if isUnlockScreenMsg(msg) {
+		return m.state != StateUnlock
+	}
+	switch m.state {
+	case StateWalletSetup, StateUnlock:
+		return true
+	}
+	return m.walletManager == nil || !m.walletManager.IsUnlocked()
+}
+
 // Update handles messages and updates the model
 func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
@@ -287,6 +379,10 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseMsg:
 		m.lastActivity = time.Now()
+	}
+
+	if m.dropWalletSessionMsg(msg) {
+		return m, nil
 	}
 
 	switch msg := msg.(type) {
@@ -317,6 +413,11 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				cmds = append(cmds, cmd)
 			}
 			return m, tea.Batch(cmds...)
+		}
+		if msg.String() == "L" && !modelCapturesTextInput(m.getActiveModel()) && m.canSwitchWallet() {
+			switched, switchCmd := m.switchWallet()
+			cmds = append(cmds, switchCmd)
+			return switched, tea.Batch(cmds...)
 		}
 
 	case tea.WindowSizeMsg:
@@ -519,6 +620,14 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.suppressWheelActive = false
 
+	case SwitchWalletMsg:
+		if !m.canSwitchWallet() {
+			return m, nil
+		}
+		switched, switchCmd := m.switchWallet()
+		cmds = append(cmds, switchCmd)
+		return switched, tea.Batch(cmds...)
+
 	case ErrorMsg:
 		m.err = msg.Err
 
@@ -605,6 +714,9 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case BalanceChangeMsg:
 		debugLog("[ROOT] BalanceChangeMsg received: change=%d", msg.Change)
+		if msg.Gen != m.listenGen {
+			return m, nil // from a listener or block check we no longer use
+		}
 		if msg.Change != 0 {
 			var alertMsg string
 			if msg.Change > 0 {

@@ -37,12 +37,16 @@ const (
 type FeesMsg struct {
 	Estimates *api.FeeEstimates
 	Err       error
+	// Session is the wallet session that requested the estimates.
+	Session int
 }
 
 // FeeHistogramMsg carries a mempool fee histogram refresh result.
 type FeeHistogramMsg struct {
 	Bins []backend.FeeHistogramBin
 	Err  error
+	// Session is the wallet session that requested the histogram.
+	Session int
 }
 
 type feesAgeTickMsg time.Time
@@ -96,22 +100,24 @@ func (m FeesModel) Init() tea.Cmd {
 }
 
 func fetchFees(wm WalletService) tea.Cmd {
+	session := walletSessionOf(wm)
 	return func() tea.Msg {
 		if wm == nil {
-			return FeesMsg{Err: fmt.Errorf("no wallet backend")}
+			return FeesMsg{Err: fmt.Errorf("no wallet backend"), Session: session}
 		}
 		estimates, err := wm.GetFeeEstimates()
-		return FeesMsg{Estimates: estimates, Err: err}
+		return FeesMsg{Estimates: estimates, Err: err, Session: session}
 	}
 }
 
 func fetchFeeHistogram(wm WalletService) tea.Cmd {
+	session := walletSessionOf(wm)
 	return func() tea.Msg {
 		if wm == nil {
-			return FeeHistogramMsg{Err: backend.ErrHistogramUnsupported}
+			return FeeHistogramMsg{Err: backend.ErrHistogramUnsupported, Session: session}
 		}
 		bins, err := wm.FeeHistogram()
-		return FeeHistogramMsg{Bins: bins, Err: err}
+		return FeeHistogramMsg{Bins: bins, Err: err, Session: session}
 	}
 }
 

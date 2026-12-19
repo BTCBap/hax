@@ -32,6 +32,8 @@ type feeBumpState struct {
 type FeeBumpInfoMsg struct {
 	Info *wallet.FeeBumpInfo
 	Err  error
+	// Session is the wallet session that analyzed the transaction.
+	Session int
 }
 
 // NavigateToFeeBump opens the send screen to speed up txid.
@@ -78,9 +80,10 @@ func newFeeBumpModel(walletManager WalletService, txid string, rate float64, cac
 
 func (m SendModel) analyzeFeeBump() tea.Cmd {
 	walletMgr, txid := m.walletManager, m.bump.txID
+	session := walletSessionOf(walletMgr)
 	return func() tea.Msg {
 		info, err := walletMgr.AnalyzeFeeBump(txid)
-		return FeeBumpInfoMsg{Info: info, Err: err}
+		return FeeBumpInfoMsg{Info: info, Err: err, Session: session}
 	}
 }
 
@@ -185,6 +188,7 @@ func (m *SendModel) startPresetFeeBump() tea.Cmd {
 // previewFeeBump builds the replacement or child at feeRate.
 func (m SendModel) previewFeeBump(feeRate float64) tea.Cmd {
 	walletMgr, txid, method := m.walletManager, m.bump.txID, m.bump.method
+	session := walletSessionOf(walletMgr)
 	return func() tea.Msg {
 		var res *wallet.PSBTResult
 		var err error
@@ -193,7 +197,7 @@ func (m SendModel) previewFeeBump(feeRate float64) tea.Cmd {
 		} else {
 			res, err = walletMgr.BuildCPFP(txid, feeRate)
 		}
-		return TxPreviewMsg{Result: res, Err: err}
+		return TxPreviewMsg{Result: res, Err: err, Session: session}
 	}
 }
 

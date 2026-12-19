@@ -233,6 +233,7 @@ func (m SettingsModel) renderSettingsActions() string {
 	rows := []string{
 		renderSettingsActionRow("l", "Import labels (BIP329)", "JSON Lines file", rowWidth),
 		renderSettingsActionRow("B", "Export backup (descriptors + labels)", "no private keys", rowWidth),
+		renderSettingsActionRow("L", "Switch wallet", "lock and choose another", rowWidth),
 	}
 	return styles.BoxStyle.
 		Width(boxWidth+2).

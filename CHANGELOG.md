@@ -5,10 +5,9 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Switch wallets with L to lock the current wallet and choose another from the unlock screen.
 - A pending chip shows after broadcast and the Dashboard header shows how many transactions are pending.
-
 - Settings descriptor export can switch between accounts and save every account's descriptor in one file; the descriptor QR now matches the chosen account.
-
 - Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
 
 - Send's fee step shows which server the estimates came from and how old they are.
