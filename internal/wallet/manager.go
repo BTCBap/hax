@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/BTCBap/hax/internal/api"
@@ -57,6 +58,10 @@ type WalletManager struct {
 
 	// prevTxs caches full previous transactions for PSBT inputs.
 	prevTxs prevTxCache
+
+	// session increments on every lock so async results from a previous
+	// wallet session can be discarded.
+	session int64
 }
 
 // NewWalletManager creates a new wallet manager with the specified backend.
@@ -79,6 +84,7 @@ func NewWalletManager(walletDir string, b backend.BitcoinBackend) (*WalletManage
 		backend:  b,
 		unlocked: false,
 		state:    NewWalletState(),
+		session:  1,
 	}, nil
 }
 
@@ -721,9 +727,19 @@ func (m *WalletManager) LockWallet() {
 	m.wallet = nil
 	m.unlocked = false
 	m.cache = nil
+	m.prevTxs.clear()
 	if m.state != nil {
 		m.state.ResetWalletData()
+		m.state.ResetChainData()
 	}
+	atomic.AddInt64(&m.session, 1)
+}
+
+// WalletSession returns the current wallet session generation. It increments
+// on every LockWallet so asynchronous results produced for a previous wallet
+// can be discarded.
+func (m *WalletManager) WalletSession() int {
+	return int(atomic.LoadInt64(&m.session))
 }
 
 // GetState returns a snapshot of the current wallet state.

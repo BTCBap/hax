@@ -63,6 +63,10 @@ type MainDashboardModel struct {
 	// Cached sorted recent transactions (at most the 4 shown) and total count.
 	recentTxs     []api.Transaction
 	recentTxTotal int
+	// pendingTxCount counts unconfirmed transactions from the cached state.
+	pendingTxCount int
+	// highlightPendingTxID marks the pending row highlighted once on landing.
+	highlightPendingTxID string
 
 	// ourAddresses is rebuilt when accounts may have changed instead of on
 	// every render; the set can hold thousands of derived addresses.
@@ -75,6 +79,8 @@ type MainDashboardModel struct {
 type BalanceMsg struct {
 	Balance api.Satoshi
 	Err     error
+	// Session is the wallet session that requested the balance.
+	Session int
 }
 
 // RefreshBalanceMsg triggers a balance refresh with sync
@@ -131,6 +137,12 @@ func dashboardAddressSet(accounts []wallet.AccountData) map[string]bool {
 // shows more than 4 entries, so only the first 4 sorted transactions are kept.
 func (m *MainDashboardModel) setRecentTransactions(txs []api.Transaction) {
 	m.recentTxTotal = len(txs)
+	m.pendingTxCount = 0
+	for _, tx := range txs {
+		if !tx.Status.Confirmed {
+			m.pendingTxCount++
+		}
+	}
 	sorted := make([]api.Transaction, len(txs))
 	copy(sorted, txs)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -152,6 +164,12 @@ func (m *MainDashboardModel) setRecentTransactions(txs []api.Transaction) {
 		sorted = sorted[:4:4]
 	}
 	m.recentTxs = sorted
+}
+
+// highlightPendingTx returns the model set to highlight txID on landing.
+func (m MainDashboardModel) highlightPendingTx(txID string) MainDashboardModel {
+	m.highlightPendingTxID = txID
+	return m
 }
 
 func (m MainDashboardModel) Init() tea.Cmd {
@@ -181,19 +199,22 @@ func (m MainDashboardModel) breatheTick() tea.Cmd {
 }
 
 func (m MainDashboardModel) refreshCacheCmd() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		m.walletManager.RefreshCache()
-		return StateChangedMsg{State: m.walletManager.GetState()}
+		return StateChangedMsg{State: m.walletManager.GetState(), Session: session}
 	}
 }
 
 // fetchBalance prefers cached balance data and falls back to the backend.
 func fetchBalance(wm WalletService) tea.Cmd {
+	session := walletSessionOf(wm)
 	return func() tea.Msg {
 		if !wm.IsUnlocked() {
 			return BalanceMsg{
 				Balance: 0,
 				Err:     fmt.Errorf("wallet is not unlocked"),
+				Session: session,
 			}
 		}
 
@@ -201,6 +222,7 @@ func fetchBalance(wm WalletService) tea.Cmd {
 			return BalanceMsg{
 				Balance: cached,
 				Err:     nil,
+				Session: session,
 			}
 		}
 
@@ -209,11 +231,13 @@ func fetchBalance(wm WalletService) tea.Cmd {
 			return BalanceMsg{
 				Balance: 0,
 				Err:     fmt.Errorf("could not fetch balance: %v", err),
+				Session: session,
 			}
 		}
 		return BalanceMsg{
 			Balance: balance,
 			Err:     nil,
+			Session: session,
 		}
 	}
 }
@@ -224,9 +248,11 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 	switch msg := msg.(type) {
 	case StealthToggledMsg:
 		m.stealth = msg.On
+		m.highlightPendingTxID = ""
 
 	case ScreenActiveMsg:
 		m.isActive = true
+		m.highlightPendingTxID = ""
 		m.displayUnit = loadDisplayUnit(m.configManager)
 		state := m.walletManager.GetState()
 		m.setRecentTransactions(state.Transactions)
@@ -264,6 +290,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 
 	case StateChangedMsg:
+		m.highlightPendingTxID = ""
 		m.balance = msg.State.Balance
 		m.balanceLoaded = true
 		m.balanceTarget = float64(msg.State.Balance)
@@ -315,6 +342,7 @@ func (m MainDashboardModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
+		m.highlightPendingTxID = ""
 		if m.retrustPrompt != nil {
 			return m.handleRetrustKey(msg)
 		}
@@ -532,9 +560,10 @@ func (m MainDashboardModel) viewGrid() string {
 
 	// Build wallet info box content
 	stealthLine := stealthBadge(m.stealth)
+	pendingLine := pendingCountChip(m.pendingTxCount)
 	walletInfoContent := walletTitle + "\n" +
 		statusIndicator + "\n" + stealthLine + "\n" +
-		balanceDisplay + "\n\n" +
+		balanceDisplay + "\n" + pendingLine + "\n\n" +
 		walletMeta
 
 	// --- Recent Activity Box ---
@@ -620,10 +649,33 @@ func (m MainDashboardModel) viewGrid() string {
 	)
 }
 
+// pendingHighlightRow returns the displayed row to highlight on landing: the
+// just-broadcast transaction when it is pending, otherwise the first pending
+// row. It returns -1 when nothing should be highlighted.
+func (m MainDashboardModel) pendingHighlightRow(maxTxs int) int {
+	if m.highlightPendingTxID == "" {
+		return -1
+	}
+	firstPending := -1
+	for i := 0; i < maxTxs; i++ {
+		if m.recentTxs[i].Status.Confirmed {
+			continue
+		}
+		if m.recentTxs[i].TxID == m.highlightPendingTxID {
+			return i
+		}
+		if firstPending == -1 {
+			firstPending = i
+		}
+	}
+	return firstPending
+}
+
 // renderRecentTransactions renders a compact list of recent transactions
 func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, blockHeight int64) string {
 	if len(m.recentTxs) == 0 {
-		return styles.DimText.Render("No transactions yet")
+		return styles.DimText.Render("No payments yet.") + "\n" +
+			dimKeyHint("Press ", "r", " to receive your first one.")
 	}
 
 	var lines []string
@@ -637,6 +689,7 @@ func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, bl
 	if len(m.recentTxs) < maxTxs {
 		maxTxs = len(m.recentTxs)
 	}
+	highlightRow := m.pendingHighlightRow(maxTxs)
 
 	for i := 0; i < maxTxs; i++ {
 		tx := m.recentTxs[i]
@@ -664,11 +717,14 @@ func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, bl
 		amountStr := maskAmount(wallet.FormatAmountCompact(absAmount, unit), m.stealth)
 
 		// Direction indicator
+		directionGlyph := "↓"
 		direction := styles.TxDirectionInStyle.Render("↓")
 		switch analysis.Type {
 		case "↑ OUT":
+			directionGlyph = "↑"
 			direction = styles.TxDirectionOutStyle.Render("↑")
 		case "⟲ SELF":
+			directionGlyph = "⟲"
 			direction = styles.DimText.Render("⟲")
 		}
 
@@ -676,22 +732,31 @@ func (m MainDashboardModel) renderRecentTransactions(unit wallet.DisplayUnit, bl
 		// render one cell wide in common terminal fonts; wider fallback
 		// glyphs pushed the box border out of line.
 		confIndicator := ""
+		confPlain := ""
 		if !tx.Status.Confirmed {
 			confIndicator = styles.WarningText.Render(" ○ pending")
+			confPlain = " ○ pending"
 		} else if blockHeight > 0 && tx.Status.BlockHeight > 0 {
 			confirmations := blockHeight - tx.Status.BlockHeight + 1
 			if confirmations >= 1 && confirmations < 6 {
 				confIndicator = styles.DimText.Render(fmt.Sprintf(" ○ %d/6", confirmations))
+				confPlain = fmt.Sprintf(" ○ %d/6", confirmations)
 			}
 			// For 6+ confirmations, no indicator needed (fully confirmed)
 		}
 
-		line := fmt.Sprintf("%s %s %s%s",
-			direction,
-			styles.DimText.Render(timeStr),
-			amountStr,
-			confIndicator,
-		)
+		var line string
+		if i == highlightRow {
+			line = styles.HighlightText.Render(fmt.Sprintf("%s %s %s%s",
+				directionGlyph, timeStr, amountStr, confPlain))
+		} else {
+			line = fmt.Sprintf("%s %s %s%s",
+				direction,
+				styles.DimText.Render(timeStr),
+				amountStr,
+				confIndicator,
+			)
+		}
 		lines = append(lines, line)
 	}
 
@@ -816,6 +881,15 @@ func (m MainDashboardModel) getDisplayUnit() wallet.DisplayUnit {
 		return wallet.DisplayUnitBTC
 	}
 	return m.displayUnit
+}
+
+// pendingCountChip renders the header pending counter. A zero count returns
+// an empty string so the reserved header line stays blank.
+func pendingCountChip(count int) string {
+	if count <= 0 {
+		return ""
+	}
+	return styles.WarningText.Render(fmt.Sprintf("○ %d pending", count))
 }
 
 // renderNetworkBadge returns a TESTNET4 tag for test-network wallets and ""

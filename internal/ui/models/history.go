@@ -131,12 +131,16 @@ type TransactionsMsg struct {
 	Transactions []api.Transaction
 	Err          error
 	BlockHeight  int64 // Current chain tip for confirmation calculation
+	// Session is the wallet session that requested the transactions.
+	Session int
 }
 
 // SpeedUpFeeEstimatesMsg carries fee estimates for the inline speed-up tray.
 type SpeedUpFeeEstimatesMsg struct {
 	Estimates *api.FeeEstimates
 	Err       error
+	// Session is the wallet session that requested the estimate.
+	Session int
 }
 
 // speedUpTrayState is the inline speed-up panel opened from a pending row.
@@ -240,6 +244,7 @@ func (m TransactionHistoryModel) Init() tea.Cmd {
 }
 
 func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
+	session := walletSessionOf(m.walletManager)
 	return func() tea.Msg {
 		state := m.walletManager.GetState()
 		blockHeight := state.BlockHeight
@@ -249,6 +254,7 @@ func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
 				Transactions: cached,
 				Err:          nil,
 				BlockHeight:  blockHeight,
+				Session:      session,
 			}
 		}
 
@@ -257,6 +263,7 @@ func (m TransactionHistoryModel) fetchTransactions() tea.Cmd {
 			Transactions: txs,
 			Err:          err,
 			BlockHeight:  blockHeight,
+			Session:      session,
 		}
 	}
 }
@@ -1352,12 +1359,13 @@ func (m *TransactionHistoryModel) buildSpeedUpTray(estimates *api.FeeEstimates) 
 
 func (m TransactionHistoryModel) fetchSpeedUpFeeEstimates() tea.Cmd {
 	walletManager := m.walletManager
+	session := walletSessionOf(walletManager)
 	return func() tea.Msg {
 		if walletManager == nil {
-			return SpeedUpFeeEstimatesMsg{}
+			return SpeedUpFeeEstimatesMsg{Session: session}
 		}
 		estimates, err := walletManager.GetFeeEstimates()
-		return SpeedUpFeeEstimatesMsg{Estimates: estimates, Err: err}
+		return SpeedUpFeeEstimatesMsg{Estimates: estimates, Err: err, Session: session}
 	}
 }
 
@@ -1513,8 +1521,12 @@ func (m TransactionHistoryModel) historyHeaderBlock() string {
 
 	searchBadge := ""
 	if m.searchQuery != "" && !m.searchMode {
+		badgeWidth := m.width - 2 // Badge horizontal padding
+		if badgeWidth < 1 {
+			badgeWidth = 1
+		}
 		searchBadge = styles.Badge(styles.PastelPink).
-			Render(fmt.Sprintf("🔍 \"%s\"", m.searchQuery))
+			Render(quotedQueryText("🔍 ", m.searchQuery, badgeWidth))
 	}
 
 	metaParts := make([]string, 0, 4)
@@ -1598,6 +1610,8 @@ func (m TransactionHistoryModel) View() string {
 	} else if len(m.transactions) == 0 {
 		emptyBox := m.renderEmptyState()
 		content = headerBlock + searchBox + labelBox + "\n" + emptyBox
+	} else if len(m.filteredTransactions) == 0 {
+		content = headerBlock + searchBox + labelBox + "\n" + m.renderNoMatchState()
 	} else {
 		tableView := m.renderTransactionTable()
 		details := m.renderTransactionDetails()
@@ -1660,6 +1674,38 @@ func (m TransactionHistoryModel) renderEmptyState() string {
 		styles.DimText.Render("Press 'r' to receive coins first")
 
 	return styles.InfoBoxStyle.Render(emptyText)
+}
+
+// renderNoMatchState explains why the table is empty while keeping the
+// transaction frame's dimensions.
+func (m TransactionHistoryModel) renderNoMatchState() string {
+	frame := m.renderTransactionTable()
+	width := lipgloss.Width(frame)
+	innerWidth := width - 6 // InfoBox border and horizontal padding
+	if innerWidth < 1 {
+		innerWidth = 1
+	}
+	message := "No transactions match the current filters."
+	if m.searchQuery != "" {
+		message = quotedQueryText("No transactions match ", m.searchQuery, innerWidth)
+	} else {
+		message = truncateRunes(message, innerWidth, "…")
+	}
+	// Keep the table plus the maximum details height so clearing a filter
+	// does not move the footer.
+	height := lipgloss.Height(frame) + maxTransactionDetailsHeight()
+	return styles.InfoBoxStyle.
+		MarginBottom(0).
+		Width(width).
+		Height(height).
+		Render(message)
+}
+
+// maxTransactionDetailsHeight returns the height of the details box for a
+// confirmed transaction, the tallest row set it can show.
+func maxTransactionDetailsHeight() int {
+	rows := make([]string, 7)
+	return lipgloss.Height(styles.BoxStyle.Render(strings.Join(rows, "\n")))
 }
 
 func (m TransactionHistoryModel) renderTransactionTable() string {

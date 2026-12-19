@@ -1193,8 +1193,11 @@ func (m *SendModel) handleComplete(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
 		return m, m.addressInput.Focus()
 
 	case "q", "esc":
-		// Return to dashboard - data already refreshed by postBroadcastRefreshCmd
-		return m, Navigate(StateMainDashboard)
+		// Return to dashboard and highlight this transaction once on landing.
+		txID := m.txID
+		return m, func() tea.Msg {
+			return NavigateMsg{Target: StateMainDashboard, PendingTxID: txID}
+		}
 	}
 
 	return m, nil

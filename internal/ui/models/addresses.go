@@ -427,6 +427,7 @@ func (m *AddressesModel) beginVerify(a AddrDisplayInfo) {
 // address so the user can compare it.
 func (m AddressesModel) verifyAddressOnDevice(a AddrDisplayInfo) tea.Cmd {
 	walletMgr := m.walletManager
+	session := walletSessionOf(walletMgr)
 	address := a.Address
 	path := a.Path
 	attempt := m.verify.Attempt()
@@ -434,6 +435,7 @@ func (m AddressesModel) verifyAddressOnDevice(a AddrDisplayInfo) tea.Cmd {
 		return HWIVerifyMsg{
 			Err:     walletMgr.DisplayAddressOnDevice(address, path),
 			Attempt: attempt,
+			Session: session,
 		}
 	}
 }
@@ -727,6 +729,24 @@ func (m AddressesModel) getDisplayUnit() wallet.DisplayUnit {
 	return m.displayUnit
 }
 
+// emptyStateBox renders an empty or error message in the same frame size as
+// the address table, so switching states never moves the footer.
+func (m AddressesModel) emptyStateBox(lines ...string) string {
+	width := naturalTableWidth(m.table.Columns()) + 4 // TableBorderStyle border and padding
+	innerWidth := width - 6                           // InfoBox border and horizontal padding
+	if innerWidth < 1 {
+		innerWidth = 1
+	}
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, innerWidth, "…")
+	}
+	return styles.InfoBoxStyle.
+		MarginBottom(0).
+		Width(width).
+		Height(m.table.Height() + 4).
+		Render(strings.Join(lines, "\n"))
+}
+
 func (m AddressesModel) View() string {
 	// Header with mode indicator
 	modeLabel := "Receive Addresses"
@@ -793,8 +813,10 @@ func (m AddressesModel) View() string {
 	} else if m.err != nil {
 		content = styles.ErrorText.Render(fmt.Sprintf("Error: %v", m.err))
 	} else if len(addrs) == 0 {
-		content = styles.InfoBoxStyle.Render("No addresses found\n\n" +
-			styles.DimText.Render("Addresses will appear after wallet sync completes."))
+		content = m.emptyStateBox(
+			"No addresses yet.",
+			"",
+			dimKeyHint("Press ", "r", " to refresh after the wallet syncs."))
 	} else {
 		tableView := strings.TrimSuffix(m.table.View(), "\n")
 		// Bubble table can expose one extra body row when cursor moves near top.
@@ -848,9 +870,9 @@ func (m AddressesModel) View() string {
 	// Build layout
 	parts := []string{header + copyStatus, tabs, statsLine, "", content}
 	if !verifyActive && !signActive {
-		if l := m.labelLine(); l != "" {
-			parts = append(parts, l)
-		}
+		// Keep the label row even without a selected address so the help
+		// footer stays on the same line in empty and loading states.
+		parts = append(parts, m.labelLine())
 	}
 	output := strings.Join(append(parts, help), "\n")
 

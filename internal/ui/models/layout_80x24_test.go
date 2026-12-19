@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -36,10 +37,20 @@ func hwiDevicesForLayout() []wallet.HardwareDevice {
 // awkward data, in an 80×24 terminal and fails if any line is wider than 80.
 func TestViews_FitIn80Columns(t *testing.T) {
 	builders := map[string]func(*MockWalletManager) screenModel{
-		"splash":    func(*MockWalletManager) screenModel { return NewSplashModel() },
-		"unlock":    func(w *MockWalletManager) screenModel { return NewUnlockModel(w) },
+		"splash": func(*MockWalletManager) screenModel { return NewSplashModel() },
+		"unlock": func(w *MockWalletManager) screenModel { return NewUnlockModel(w) },
+		"unlock_switch_selection": func(w *MockWalletManager) screenModel {
+			m := NewUnlockModel(w)
+			m.forceSelection = true
+			m.notice = "Wallet locked. Choose a wallet."
+			updated, _ := m.Update(WalletListMsg{Wallets: []string{"wallet-a", "wallet-b"}})
+			return updated
+		},
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
-		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
+		"dashboard_pending": func(w *MockWalletManager) screenModel {
+			return dashboardWithTransactions(w, 80, 24, pendingDashboardTxs())
+		},
+		"receive": func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
 		"receive_used": func(w *MockWalletManager) screenModel {
 			w.GetAccountsFn = func() []wallet.AccountData {
 				return []wallet.AccountData{{Addresses: []wallet.AddressData{{
@@ -147,6 +158,23 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
+		"history_empty": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			return m
+		},
+		"history_no_match": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			m.transactions = []api.Transaction{{
+				TxID:   "aabbccdd1234567890",
+				Vout:   []api.Vout{{ScriptpubkeyAddress: "tb1q_our_addr", Value: 45_000}},
+				Status: api.Status{Confirmed: true, BlockHeight: 100, BlockTime: 1_700_000_000},
+			}}
+			m.searchQuery = "no-such-transaction"
+			m.updateTableData()
+			return m
+		},
 		"history_explorer_off": func(w *MockWalletManager) screenModel {
 			m := NewTransactionHistoryModel(w)
 			m.explorerURL = "off"
@@ -239,7 +267,22 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.sortAndUpdateTable()
 			return m
 		},
+		"utxos_no_match": func(w *MockWalletManager) screenModel {
+			m := NewUTXOsModel(w, nil)
+			m.utxos = []api.UTXO{{
+				TxID: strings.Repeat("ab", 32), Vout: 0, Value: 1_000,
+				Status: api.Status{Confirmed: true},
+			}}
+			m.filterText = "no-such-coin"
+			m.sortAndUpdateTable()
+			return m
+		},
 		"fees": func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
+		"fees_empty": func(w *MockWalletManager) screenModel {
+			m := NewFeesModel(w, nil)
+			m.refreshing = false
+			return m
+		},
 		"fees_histogram": func(w *MockWalletManager) screenModel {
 			m := NewFeesModel(w, nil)
 			m.histogramLoaded = true
@@ -294,6 +337,21 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.showLabelImport = true
 			m.labelImportStage = labelImportStageResult
 			m.labelImportResult = "✓ Imported 42 labels"
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
+		"settings_labels_import_preview_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStagePreview
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
+		"settings_labels_import_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStageResult
+			m.labelImportResult = "No labels found in the file"
 			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
 			return m
 		},
@@ -545,5 +603,65 @@ func TestSendMultisigSigningProgressLayoutStable(t *testing.T) {
 			t.Fatalf("%d signatures: view %d lines (want %d), content %d lines (want %d)",
 				signed, lines, wantLines, contentLines, wantContentLines)
 		}
+	}
+}
+
+// After a wallet switch the unlock screen shows the wallet list with no wallet
+// preselected and keeps the notice, title and footer steady at 80x24.
+func TestUnlockSwitchSelectionLayoutStable(t *testing.T) {
+	mock := NewMockWalletManager()
+	m := NewUnlockModel(mock)
+	m.width, m.height = 80, 24
+	m.forceSelection = true
+	m.notice = "Wallet locked. Choose a wallet."
+	updated, _ := m.Update(WalletListMsg{Wallets: []string{"wallet-a", "wallet-b"}})
+	m = asUnlockModel(updated)
+	if m.passwordInput.Focused() || m.walletName != "" || m.selectedWallet != 0 {
+		t.Fatalf("wallet should not be preselected: name=%q selected=%d focused=%v",
+			m.walletName, m.selectedWallet, m.passwordInput.Focused())
+	}
+
+	base := m.View()
+	assertFits(t, base, 80)
+	wantTitle := requireTextPosition(t, base, "Unlock Wallet")
+	wantNotice := requireTextPosition(t, base, "Wallet locked. Choose a wallet.")
+	wantSelect := requireTextPosition(t, base, "Select a wallet:")
+	wantLines := requireLineCount(t, base)
+
+	updated, _ = m.Update(keyCode(tea.KeyDown))
+	m = asUnlockModel(updated)
+	view := m.View()
+	assertFits(t, view, 80)
+	if got := requireLineCount(t, view); got != wantLines {
+		t.Fatalf("cursor move changed line count from %d to %d", wantLines, got)
+	}
+	if got := requireTextPosition(t, view, "Unlock Wallet"); got != wantTitle {
+		t.Fatalf("title moved from %+v to %+v", wantTitle, got)
+	}
+	if got := requireTextPosition(t, view, "Wallet locked. Choose a wallet."); got != wantNotice {
+		t.Fatalf("notice moved from %+v to %+v", wantNotice, got)
+	}
+	if got := requireTextPosition(t, view, "Select a wallet:"); got != wantSelect {
+		t.Fatalf("wallet title moved from %+v to %+v", wantSelect, got)
+	}
+
+	// A single-wallet list still shows the selection after a switch.
+	single, _ := m.Update(WalletListMsg{Wallets: []string{"only-wallet"}})
+	sm := asUnlockModel(single)
+	if !sm.showsWalletSelection() || sm.walletName != "" {
+		t.Fatalf("single wallet after switch: selection=%v name=%q",
+			sm.showsWalletSelection(), sm.walletName)
+	}
+	assertFits(t, sm.View(), 80)
+}
+
+func asUnlockModel(model screenModel) UnlockModel {
+	switch m := model.(type) {
+	case UnlockModel:
+		return m
+	case *UnlockModel:
+		return *m
+	default:
+		panic("not an UnlockModel")
 	}
 }

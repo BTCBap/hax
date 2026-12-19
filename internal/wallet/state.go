@@ -142,6 +142,16 @@ func (s *WalletState) ResetForBackendSwitch() {
 	s.Version++
 }
 
+// ResetChainData drops chain-wide data (block height and fee estimates) so a
+// different wallet, network or server never inherits it.
+func (s *WalletState) ResetChainData() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.BlockHeight = 0
+	s.FeeEstimates = nil
+	s.Version++
+}
+
 // WalletStateSnapshot is an immutable snapshot passed to UI
 // Safe to read without locks after creation
 type WalletStateSnapshot struct {

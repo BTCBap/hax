@@ -159,8 +159,8 @@ func (c *prevTxCache) get(txid string) *wire.MsgTx {
 
 func (c *prevTxCache) clear() {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.txs = nil
-	c.mu.Unlock()
 }
 
 func (c *prevTxCache) put(txid string, tx *wire.MsgTx) {

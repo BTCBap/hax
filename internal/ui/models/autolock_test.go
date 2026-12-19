@@ -41,11 +41,17 @@ func TestAutoLock_LocksIdleWalletAndShowsUnlock(t *testing.T) {
 	if um.preferredWallet != "savings" || !strings.Contains(um.notice, "1 minute") {
 		t.Fatalf("preferred=%q notice=%q", um.preferredWallet, um.notice)
 	}
+	if um.forceSelection {
+		t.Fatal("auto-lock must keep the current wallet preselected")
+	}
 	// The preferred wallet is preselected with the password focused.
 	upd, _ := um.Update(WalletListMsg{Wallets: []string{"a", "savings", "c"}})
 	um = upd.(UnlockModel)
 	if um.walletName != "savings" || !um.passwordInput.Focused() {
 		t.Fatalf("walletName=%q focused=%v", um.walletName, um.passwordInput.Focused())
+	}
+	if um.showsWalletSelection() {
+		t.Fatal("auto-lock should go straight to password entry for the same wallet")
 	}
 }
 

@@ -7,8 +7,9 @@ This is a lightweight project changelog, not a strict release ledger.
 ### Added
 - Connection setup lists recent servers only for the wallet's network, confirms before removing one, keeps the previous server on a failed switch, routes changed server keys to the dashboard re-trust prompt, and clears cached server data after a switch.
 
+- Switch wallets with L to lock the current wallet and choose another from the unlock screen.
+- A pending chip shows after broadcast and the Dashboard header shows how many transactions are pending.
 - Settings descriptor export can switch between accounts and save every account's descriptor in one file; the descriptor QR now matches the chosen account.
-
 - Large PSBTs export as an animated multi-part UR QR, and multi-part UR PSBTs can be pasted back in.
 
 - Send's fee step shows which server the estimates came from and how old they are.
@@ -27,6 +28,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
+- Empty Dashboard and UTXO screens say what to do next, and searches with no matches say so.
 - Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
 - Importing a descriptor checks its network before asking for a name and password, and the review shows the derivation path and first address to compare with your other wallet.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.

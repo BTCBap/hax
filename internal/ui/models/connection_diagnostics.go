@@ -18,6 +18,8 @@ import (
 // ConnectionDiagnosticsMsg carries a finished diagnostics probe.
 type ConnectionDiagnosticsMsg struct {
 	Diagnostics ConnectionDiagnostics
+	// Session is the wallet session that requested the probe.
+	Session int
 }
 
 const (
@@ -29,13 +31,15 @@ const (
 
 func (m SettingsModel) fetchConnectionDiagnostics() tea.Cmd {
 	wm := m.walletManager
+	session := walletSessionOf(wm)
 	return func() tea.Msg {
 		if wm == nil {
 			return ConnectionDiagnosticsMsg{
 				Diagnostics: wallet.ConnectionDiagnostics{Err: "wallet unavailable"},
+				Session:     session,
 			}
 		}
-		return ConnectionDiagnosticsMsg{Diagnostics: wm.GetConnectionDiagnostics()}
+		return ConnectionDiagnosticsMsg{Diagnostics: wm.GetConnectionDiagnostics(), Session: session}
 	}
 }
 
