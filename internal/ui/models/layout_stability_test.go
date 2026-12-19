@@ -1141,6 +1141,103 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+// Descriptor review reserves fixed rows for derivation, first address, the
+// watch-only note and warnings so switching between single-sig and multisig,
+// or having warnings or not, never changes the screen height.
+func TestDescriptorImportReviewLayoutStable(t *testing.T) {
+	variants := func(t *testing.T) []struct {
+		name       string
+		network    string
+		descriptor string
+	} {
+		t.Helper()
+		return []struct {
+			name       string
+			network    string
+			descriptor string
+		}{
+			{"single mainnet no warnings", wallet.NetworkMainnet, singleSigDescriptorForTest(t, wallet.NetworkMainnet, true)},
+			{"single mainnet warnings", wallet.NetworkMainnet, bareSingleSigDescriptorForTest(t, wallet.NetworkMainnet)},
+			{"single testnet", wallet.NetworkTestnet, singleSigDescriptorForTest(t, wallet.NetworkTestnet, true)},
+			{"multisig mainnet no warnings", wallet.NetworkMainnet, multisigDescriptorForTest(t, wallet.NetworkMainnet, true)},
+			{"multisig testnet warnings", wallet.NetworkTestnet, multisigDescriptorForTest(t, wallet.NetworkTestnet, false)},
+		}
+	}
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			wantLines := 0
+			for _, tc := range variants(t) {
+				m := descriptorImportModel(t, size.w, size.h, tc.network, tc.descriptor)
+				if m.step != StepMultisigImportReview {
+					t.Fatalf("%s: step = %v (err=%v), want review", tc.name, m.step, m.err)
+				}
+				view := m.View()
+				assertFits(t, view, size.w)
+				lines := requireLineCount(t, view)
+				if wantLines == 0 {
+					wantLines = lines
+					continue
+				}
+				if lines != wantLines {
+					t.Fatalf("%s: view has %d lines, want %d", tc.name, lines, wantLines)
+				}
+			}
+		})
+	}
+}
+
+func TestSettingsDescriptorMenuLayoutStableAcrossAccounts(t *testing.T) {
+	descriptor := "wpkh([0f056943/84h/1h/0h]" + testXpub + "/<0;1>/*)#8f3a2b1c"
+	for _, size := range [][2]int{{80, 24}, {120, 40}} {
+		mock := NewMockWalletManager()
+		mock.GetAccountsFn = func() []wallet.AccountData {
+			return []wallet.AccountData{
+				{Index: 0, Name: "Main", AddressType: "segwit_native"},
+				{Index: 1, Name: "Legacy", AddressType: "legacy"},
+			}
+		}
+		mock.ExportDescriptorFn = func(uint32) (string, error) { return descriptor, nil }
+		mock.ExportDescriptorURForAccountFn = func(accountIndex uint32) (string, error) {
+			if accountIndex == 0 {
+				return "ur:crypto-output/taadmutaadmutaadm", nil
+			}
+			return "ur:crypto-output/taadmutaadmutaace", nil
+		}
+		m := NewSettingsModel(mock, nil)
+		m.width, m.height = size[0], size[1]
+		model, _ := m.Update(keyRune('d'))
+		base := model.(SettingsModel)
+		baseView := base.View()
+		wantLines := requireLineCount(t, baseView)
+		wantTitle := requireTextPosition(t, baseView, "Output Descriptor")
+		wantHelp := requireTextPosition(t, baseView, "esc back")
+		wantAccount := requireTextPosition(t, baseView, "Account 1/2: Main")
+		assertFits(t, baseView, size[0])
+
+		model, _ = base.Update(keyCode(tea.KeyRight))
+		next := model.(SettingsModel)
+		nextView := next.View()
+		if got := requireLineCount(t, nextView); got != wantLines {
+			t.Fatalf("%dx%d: switching account changed height from %d to %d",
+				size[0], size[1], wantLines, got)
+		}
+		if got := requireTextPosition(t, nextView, "Output Descriptor"); got != wantTitle {
+			t.Fatalf("%dx%d: title moved from %+v to %+v", size[0], size[1], wantTitle, got)
+		}
+		if got := requireTextPosition(t, nextView, "esc back"); got != wantHelp {
+			t.Fatalf("%dx%d: help moved from %+v to %+v", size[0], size[1], wantHelp, got)
+		}
+		if got := requireTextPosition(t, nextView, "Account 2/2: Legacy"); got.line != wantAccount.line {
+			t.Fatalf("%dx%d: account line moved from line %d to %d",
+				size[0], size[1], wantAccount.line, got.line)
+		}
+		assertFits(t, nextView, size[0])
+	}
+}
+
 // The UR import overlay reserves a status line for multi-part progress. Header,
 // hint, input and help rows must stay in place across idle, typed and partial
 // states at both supported terminal sizes.

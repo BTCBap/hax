@@ -15,6 +15,71 @@ import (
 	"github.com/BTCBap/hax/internal/wallet"
 )
 
+// activeAccountIndex is the account the other screens operate on: dashboard,
+// receive, send and history all pass 0 to the wallet manager.
+const activeAccountIndex uint32 = 0
+
+// settingsAccount returns the wallet's active account for Settings exports and
+// copies. It falls back to the first account when no account has
+// activeAccountIndex, and reports false when there are no accounts.
+func settingsAccount(accounts []wallet.AccountData) (wallet.AccountData, bool) {
+	if len(accounts) == 0 {
+		return wallet.AccountData{}, false
+	}
+	for _, account := range accounts {
+		if account.Index == activeAccountIndex {
+			return account, true
+		}
+	}
+	return accounts[0], true
+}
+
+// settingsAccountPosition returns the position in accounts of the account
+// settingsAccount selects.
+func settingsAccountPosition(accounts []wallet.AccountData) int {
+	for i, account := range accounts {
+		if account.Index == activeAccountIndex {
+			return i
+		}
+	}
+	return 0
+}
+
+// loadDescriptorForAccount loads the descriptor text and UR payload for the
+// account at selectedAccountPos. It leaves the current values unchanged when
+// the account cannot be exported.
+func (m *SettingsModel) loadDescriptorForAccount(accounts []wallet.AccountData) bool {
+	if m.selectedAccountPos < 0 || m.selectedAccountPos >= len(accounts) {
+		return false
+	}
+	account := accounts[m.selectedAccountPos]
+	descriptor, err := m.walletManager.ExportDescriptor(account.Index)
+	if err != nil || descriptor == "" {
+		return false
+	}
+	m.descriptorText = descriptor
+	urStr, urErr := m.walletManager.ExportDescriptorURForAccount(account.Index)
+	if urErr == nil {
+		m.descriptorUR = urStr
+	} else {
+		m.descriptorUR = ""
+	}
+	return true
+}
+
+// formatAccountDescriptors renders a descriptor bundle with an identifying
+// comment line before each account's descriptor.
+func formatAccountDescriptors(descriptors []wallet.AccountDescriptor) string {
+	var b strings.Builder
+	for i, d := range descriptors {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		fmt.Fprintf(&b, "# %d %s (%s)\n%s", d.Index, d.Name, d.AddressType, d.Descriptor)
+	}
+	return b.String()
+}
+
 type SettingsModel struct {
 	width         int
 	height        int
@@ -56,6 +121,7 @@ type SettingsModel struct {
 
 	// Descriptor detail view
 	showDescriptorMenu bool
+	selectedAccountPos int // Position in GetAccounts() shown by the descriptor menu
 	descriptorText     string
 	descriptorUR       string // UR-encoded descriptor for QR code
 	descriptorQR       *qrCodeCache
@@ -410,9 +476,61 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			switch msg.String() {
 			case "esc", "q":
 				m.showDescriptorMenu = false
+				m.selectedAccountPos = 0
 				m.descriptorText = ""
 				m.descriptorUR = ""
 				return m, nil
+			case "left", "right":
+				accounts := m.walletManager.GetAccounts()
+				if len(accounts) > 1 {
+					pos := m.selectedAccountPos
+					if pos < 0 || pos >= len(accounts) {
+						pos = 0
+					}
+					if msg.String() == "left" && pos > 0 {
+						pos--
+					}
+					if msg.String() == "right" && pos < len(accounts)-1 {
+						pos++
+					}
+					if pos != m.selectedAccountPos {
+						oldPos := m.selectedAccountPos
+						m.selectedAccountPos = pos
+						if !m.loadDescriptorForAccount(accounts) {
+							m.selectedAccountPos = oldPos
+						}
+					}
+				}
+				return m, nil
+			case "a", "A":
+				descriptors, err := m.walletManager.ExportAllDescriptors()
+				if err != nil {
+					m.copyMessage = "Export failed: " + err.Error()
+					m.trigger(time.Now())
+					return m, m.animateTick()
+				}
+				if len(descriptors) == 0 {
+					m.copyMessage = "Export failed: no descriptors"
+					m.trigger(time.Now())
+					return m, m.animateTick()
+				}
+				homeDir, err := os.UserHomeDir()
+				if err != nil {
+					m.copyMessage = "Failed to get home directory"
+					m.trigger(time.Now())
+					return m, m.animateTick()
+				}
+				filename, err := writePrivateExport(filepath.Join(homeDir, ".hax"),
+					m.walletManager.GetWalletName()+"_descriptors.txt",
+					[]byte(formatAccountDescriptors(descriptors)))
+				if err != nil {
+					m.copyMessage = "Failed to write file"
+					m.trigger(time.Now())
+					return m, m.animateTick()
+				}
+				m.copyMessage = "EXPORTED: " + filename
+				m.trigger(time.Now())
+				return m, m.animateTick()
 			case "c", "C":
 				// Copy descriptor to clipboard
 				if m.descriptorText != "" {
@@ -439,13 +557,13 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					if errors.Is(err, wallet.ErrUnsortedMultisigFormat) {
 						// multi() key order cannot be represented in a sortedmulti
 						// config, so export the descriptor instead.
-						accounts := m.walletManager.GetAccounts()
-						if len(accounts) == 0 {
+						account, ok := settingsAccount(m.walletManager.GetAccounts())
+						if !ok {
 							m.copyMessage = "Export failed: no accounts"
 							m.trigger(time.Now())
 							return m, m.animateTick()
 						}
-						descriptor, descErr := m.walletManager.ExportDescriptor(accounts[0].Index)
+						descriptor, descErr := m.walletManager.ExportDescriptor(account.Index)
 						if descErr != nil {
 							m.copyMessage = "Export failed: " + descErr.Error()
 							m.trigger(time.Now())
@@ -635,9 +753,8 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 					}
 				} else {
 					// For mnemonic-based wallets, derive xpub
-					accounts := m.walletManager.GetAccounts()
-					if len(accounts) > 0 {
-						xpub, _ = m.walletManager.GetExtendedPublicKey(accounts[0].Index)
+					if account, ok := settingsAccount(m.walletManager.GetAccounts()); ok {
+						xpub, _ = m.walletManager.GetExtendedPublicKey(account.Index)
 					}
 				}
 				if xpub != "" {
@@ -652,17 +769,9 @@ func (m SettingsModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		case "d", "D":
 			// Open descriptor detail menu
 			accounts := m.walletManager.GetAccounts()
-			if len(accounts) > 0 {
-				descriptor, err := m.walletManager.ExportDescriptor(accounts[0].Index)
-				if err == nil && descriptor != "" {
-					m.descriptorText = descriptor
-					// Generate UR-encoded descriptor for QR code
-					urStr, urErr := m.walletManager.ExportDescriptorUR()
-					if urErr == nil {
-						m.descriptorUR = urStr
-					} else {
-						m.descriptorUR = "" // Fall back to raw descriptor for QR
-					}
+			if _, ok := settingsAccount(accounts); ok {
+				m.selectedAccountPos = settingsAccountPosition(accounts)
+				if m.loadDescriptorForAccount(accounts) {
 					m.showDescriptorMenu = true
 					return m, nil
 				}

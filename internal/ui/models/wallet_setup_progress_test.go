@@ -431,7 +431,8 @@ func testDescriptor(t *testing.T) string {
 
 func TestDescriptorImportProgressFollowsSteps(t *testing.T) {
 	m := newProgressSetup(t)
-	m = pressSetup(m, "enter")
+	m = pressSetup(m, "down")  // choose Testnet4, matching the testnet descriptor
+	m = pressSetup(m, "enter") // network -> create/restore
 	m = pressSetup(m, "down")
 	m = pressSetup(m, "enter") // restore -> method
 	m = pressSetup(m, "down")

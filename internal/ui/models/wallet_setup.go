@@ -145,11 +145,12 @@ type WalletSetupModel struct {
 	hwiVerifyMsg     string // Verification result message
 
 	// Descriptor import support
-	descriptorInput      textinput.Model                   // Text input for pasting descriptor
-	parsedDescriptor     *wallet.MultisigWalletConfig      // Parsed multisig descriptor config
-	parsedSingleSig      *wallet.SingleSigDescriptorConfig // Parsed single-sig descriptor config
-	descriptorIsMultisig bool                              // Whether parsed descriptor is multisig
-	descriptorWarnings   []string                          // Non-fatal warnings from parsing
+	descriptorInput        textinput.Model                   // Text input for pasting descriptor
+	parsedDescriptor       *wallet.MultisigWalletConfig      // Parsed multisig descriptor config
+	parsedSingleSig        *wallet.SingleSigDescriptorConfig // Parsed single-sig descriptor config
+	descriptorIsMultisig   bool                              // Whether parsed descriptor is multisig
+	descriptorWarnings     []string                          // Non-fatal warnings from parsing
+	descriptorFirstAddress string                            // First receive address preview for single-sig descriptors
 }
 
 // HWIDevicesMsg carries list of detected hardware wallets (for wallet setup)
@@ -1122,7 +1123,9 @@ func (m WalletSetupModel) handleRestoreChooseMethod(msg tea.KeyPressMsg) (screen
 			m.step = StepMultisigImportDescriptor
 			m.descriptorInput.SetValue("")
 			m.parsedDescriptor = nil
+			m.parsedSingleSig = nil
 			m.descriptorWarnings = nil
+			m.descriptorFirstAddress = ""
 			m.err = nil
 			m.cursor = 0
 			return m, m.descriptorInput.Focus()
