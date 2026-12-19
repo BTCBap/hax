@@ -27,7 +27,7 @@ It is intentionally conservative. A workflow should not be described as compatib
 | Detect HWI devices | Implemented | Not validated | Depends on local HWI setup and device support |
 | Import xpub from hardware wallet | Implemented | Not validated | Needs real-device confirmation per vendor |
 | Display receive address on device | Implemented | Not validated | Path policy differs across vendors |
-| Export PSBT for device signing | Implemented | Not validated | Base64, file, and QR paths exist in app |
+| Export PSBT for device signing | Implemented | Not validated | Base64, file, single- and multi-part UR QR, and BBQr paths exist in app |
 | Import signed PSBT back into `hax` | Implemented | Not validated | Needs round-trip validation with real devices |
 | Finalize and broadcast after device signing | Implemented | Not validated | Needs an end-to-end real-device test |
 
