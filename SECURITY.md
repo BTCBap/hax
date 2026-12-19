@@ -46,7 +46,7 @@ Out of scope:
 
 ## Network and transport
 
-hax supports mainnet and testnet4. Addresses are validated strictly against the wallet's network. Electrum TLS servers are pinned trust-on-first-use (public-key SHA-256, `~/.hax/known_servers.json`), and a changed key is a hard failure. Bypassing either check is in scope.
+hax supports mainnet and testnet4. Addresses are validated strictly against the wallet's network. Electrum TLS servers are pinned trust-on-first-use (public-key SHA-256, `~/.hax/known_servers.json`), and a changed key stops the connection until you explicitly re-trust it from the Dashboard. Bypassing either check is in scope.
 
 ## Supported versions
 
@@ -60,5 +60,5 @@ Release archives come with a cosign-signed `checksums.txt` and SLSA provenance. 
 
 - **Fee estimates** come only from the configured backend (Electrum `blockchain.estimatefee` or Bitcoin Core `estimatesmartfee`). They travel over that same connection, so Electrum Tor/SOCKS settings apply. hax does not phone home to mempool.space or other HTTP fee APIs.
 - **Electrum servers** learn the addresses (scripthashes) you query. Prefer your own node, or Tor, when privacy matters.
-- **Optional explorer opens** (History / Send → open tx in browser) use your system browser and are unrelated to fee fetching.
+- **Optional explorer opens** (History / Send → open tx in browser) use your system browser and are unrelated to fee fetching. Set `explorer_url` in `~/.hax/config.json` to use your own explorer or `"off"` to disable links.
 
