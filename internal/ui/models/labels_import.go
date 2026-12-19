@@ -41,6 +41,13 @@ type bip329Preview struct {
 	Frozen int
 }
 
+const labelImportEmptyText = "No labels found in the file"
+
+// empty reports whether the file contains nothing this importer can apply.
+func (p bip329Preview) empty() bool {
+	return p.Tx == 0 && p.Addr == 0 && p.Output == 0
+}
+
 func (p bip329Preview) summary() string {
 	return fmt.Sprintf("%d %s · %d %s · %d %s (%d frozen) · %d %s",
 		p.Tx, pluralWord(p.Tx, "tx label", "tx labels"),
@@ -246,6 +253,13 @@ func (m SettingsModel) beginLabelImport() (screenModel, tea.Cmd) {
 }
 
 func (m SettingsModel) importLabels() (screenModel, tea.Cmd) {
+	if m.labelImportPreview.empty() {
+		m.labelImportData = ""
+		m.labelImportError = ""
+		m.labelImportResult = labelImportEmptyText
+		m.labelImportStage = labelImportStageResult
+		return m, nil
+	}
 	n, err := m.walletManager.ImportLabelsBIP329(m.labelImportData)
 	if err != nil {
 		m.failLabelImport("Import failed: " + err.Error())
@@ -297,7 +311,11 @@ func (m SettingsModel) viewLabelImport() string {
 		rows[5] = styles.DimText.Render("JSON Lines file · up to 10 MiB")
 		rows[8] = styles.DimText.Render("enter continue • esc cancel")
 	case labelImportStagePreview:
-		rows[2] = styles.NormalText.Render(m.labelImportPreview.summary())
+		if m.labelImportPreview.empty() {
+			rows[2] = styles.DimText.Render(labelImportEmptyText)
+		} else {
+			rows[2] = styles.NormalText.Render(m.labelImportPreview.summary())
+		}
 		rows[4] = styles.DimText.Render("From " + truncateRunes(
 			sanitizeLine(displayHomePath(m.labelImportPath.Value())), max(1, contentWidth-7), "…"))
 		rows[8] = styles.DimText.Render("enter import • esc back")
@@ -313,7 +331,11 @@ func (m SettingsModel) viewLabelImport() string {
 				errorRows[i] = styles.ErrorText.Render(truncateRunes(line, contentWidth, "…"))
 			}
 		} else {
-			rows[2] = styles.SuccessText.Render(truncateRunes(m.labelImportResult, contentWidth, "…"))
+			resultStyle := styles.SuccessText
+			if m.labelImportResult == labelImportEmptyText {
+				resultStyle = styles.DimText
+			}
+			rows[2] = resultStyle.Render(truncateRunes(m.labelImportResult, contentWidth, "…"))
 			rows[4] = styles.DimText.Render("From " + truncateRunes(
 				sanitizeLine(displayHomePath(m.labelImportPath.Value())), max(1, contentWidth-7), "…"))
 		}

@@ -567,20 +567,43 @@ func (m SettingsModel) viewDescriptorMenu() string {
 		}
 	}
 
+	// Account indicator: reserve one line so switching accounts keeps the
+	// view height fixed and single-account wallets stay blank there.
+	accountLine := ""
+	accounts := m.walletManager.GetAccounts()
+	if len(accounts) > 1 && m.selectedAccountPos >= 0 && m.selectedAccountPos < len(accounts) {
+		account := accounts[m.selectedAccountPos]
+		accountLine = fmt.Sprintf("Account %d/%d: %s (%s)",
+			m.selectedAccountPos+1, len(accounts), account.Name, account.AddressType)
+		if m.width > 0 {
+			accountLine = truncateDisplay(accountLine, m.width)
+		}
+		accountLine = styles.NormalText.Render(accountLine)
+	}
+
 	// Help footer - show appropriate export label
 	exportLabel := "export .txt"
 	if m.walletManager.IsMultisig() {
 		exportLabel = "export .json"
 	}
-	help := styles.RenderHelp(
+	helpItems := []styles.HelpItem{
 		styles.HK("c", "copy descriptor"),
 		styles.HK("e", exportLabel),
-		styles.HK("esc", "back"),
-	)
+	}
+	if len(accounts) > 1 {
+		helpItems = append(helpItems, styles.HK("a", "export all"))
+	}
+	helpItems = append(helpItems, styles.HK("esc", "back"))
+	help := styles.RenderHelp(helpItems...)
 
+	accountPart := ""
+	if accountLine != "" {
+		accountPart = m.centerBlock(accountLine)
+	}
 	parts := []string{
 		"",
 		m.centerBlock(title + copyStatus),
+		accountPart,
 	}
 	if qrSection != "" {
 		parts = append(parts, "", m.centerBlock(qrSection))

@@ -139,6 +139,8 @@ type WalletService interface {
 	// Export
 	ExportDescriptor(accountIndex uint32) (string, error)
 	ExportDescriptorUR() (string, error)
+	ExportDescriptorURForAccount(accountIndex uint32) (string, error)
+	ExportAllDescriptors() ([]wallet.AccountDescriptor, error)
 	ExportMultisigConfig() ([]byte, error)
 	ExportColdcardMultisig() (string, error)
 	ExportUnifiedBackup() ([]byte, error)

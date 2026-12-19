@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/BTCBap/hax/internal/api"
 	"github.com/BTCBap/hax/internal/backend"
 	"github.com/BTCBap/hax/internal/wallet"
 )
@@ -46,7 +47,10 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			return updated
 		},
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
-		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
+		"dashboard_pending": func(w *MockWalletManager) screenModel {
+			return dashboardWithTransactions(w, 80, 24, pendingDashboardTxs())
+		},
+		"receive": func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
 		"receive_used": func(w *MockWalletManager) screenModel {
 			w.GetAccountsFn = func() []wallet.AccountData {
 				return []wallet.AccountData{{Addresses: []wallet.AddressData{{
@@ -154,6 +158,23 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		},
 		"feebump": func(w *MockWalletManager) screenModel { return NewFeeBumpModel(w, "ab12", 0, nil) },
 		"history": func(w *MockWalletManager) screenModel { return NewTransactionHistoryModel(w) },
+		"history_empty": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			return m
+		},
+		"history_no_match": func(w *MockWalletManager) screenModel {
+			m := NewTransactionHistoryModel(w)
+			m.loading = false
+			m.transactions = []api.Transaction{{
+				TxID:   "aabbccdd1234567890",
+				Vout:   []api.Vout{{ScriptpubkeyAddress: "tb1q_our_addr", Value: 45_000}},
+				Status: api.Status{Confirmed: true, BlockHeight: 100, BlockTime: 1_700_000_000},
+			}}
+			m.searchQuery = "no-such-transaction"
+			m.updateTableData()
+			return m
+		},
 		"history_explorer_off": func(w *MockWalletManager) screenModel {
 			m := NewTransactionHistoryModel(w)
 			m.explorerURL = "off"
@@ -246,7 +267,22 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.sortAndUpdateTable()
 			return m
 		},
+		"utxos_no_match": func(w *MockWalletManager) screenModel {
+			m := NewUTXOsModel(w, nil)
+			m.utxos = []api.UTXO{{
+				TxID: strings.Repeat("ab", 32), Vout: 0, Value: 1_000,
+				Status: api.Status{Confirmed: true},
+			}}
+			m.filterText = "no-such-coin"
+			m.sortAndUpdateTable()
+			return m
+		},
 		"fees": func(w *MockWalletManager) screenModel { return NewFeesModel(w, nil) },
+		"fees_empty": func(w *MockWalletManager) screenModel {
+			m := NewFeesModel(w, nil)
+			m.refreshing = false
+			return m
+		},
 		"fees_histogram": func(w *MockWalletManager) screenModel {
 			m := NewFeesModel(w, nil)
 			m.histogramLoaded = true
@@ -304,6 +340,21 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
 			return m
 		},
+		"settings_labels_import_preview_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStagePreview
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
+		"settings_labels_import_empty": func(w *MockWalletManager) screenModel {
+			m := NewSettingsModel(w, nil)
+			m.showLabelImport = true
+			m.labelImportStage = labelImportStageResult
+			m.labelImportResult = "No labels found in the file"
+			m.labelImportPath.SetValue("~/.hax/test-wallet_labels_bip329.jsonl")
+			return m
+		},
 		"settings_backup_export": func(w *MockWalletManager) screenModel {
 			m := NewSettingsModel(w, nil)
 			m.openBackupExport()
@@ -349,8 +400,70 @@ func TestViews_FitIn80Columns(t *testing.T) {
 			}
 			return m
 		},
+		"settings_descriptor_multi": func(w *MockWalletManager) screenModel {
+			w.GetAccountsFn = func() []wallet.AccountData {
+				return []wallet.AccountData{
+					{Index: 0, Name: "Main", AddressType: "segwit_native"},
+					{Index: 1, Name: "A very long account name that should be clipped at the edge", AddressType: "legacy"},
+				}
+			}
+			m := NewSettingsModel(w, nil)
+			m.showDescriptorMenu = true
+			m.descriptorText = "wpkh([0f056943/84h/1h/0h]" + testXpub + "/<0;1>/*)#8f3a2b1c"
+			m.descriptorUR = "ur:crypto-output/taadmutaadmutaadm"
+			return m
+		},
 		"help":  func(w *MockWalletManager) screenModel { return NewHelpModel(w) },
 		"setup": func(w *MockWalletManager) screenModel { return NewWalletSetupModel(w, nil) },
+		"setup_restore_method": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepRestoreChooseMethod
+			m.cursor = 2
+			return m
+		},
+		"setup_descriptor_import": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportDescriptor
+			m.descriptorInput.SetValue("wpkh([73c5da0a/84h/0h/0h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g/0/*)")
+			return m
+		},
+		"setup_descriptor_import_error": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportDescriptor
+			m.descriptorInput.SetValue("wpkh([73c5da0a/84h/0h/0h]xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g/0/*)")
+			m.err = fmt.Errorf("This descriptor is for mainnet, but you chose Testnet4. Go back to change the network, or paste a testnet4 descriptor.")
+			return m
+		},
+		"setup_descriptor_review_single": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportReview
+			m.network = wallet.NetworkMainnet
+			m.parsedSingleSig = &wallet.SingleSigDescriptorConfig{
+				Fingerprint: "73c5da0a",
+				KeyOrigin:   "73c5da0a/84h/0h/0h",
+				Xpub:        "xpub6CUGRUonZSQ4TWtTMmzXdrXDtypWKiKrhko4egpiMZbpiaQL2jkwSB1icqYh2cfDfVxdx4df189oLKnC5fSwqPfgyP3hooxujYzAu3fDVmz1g",
+				AddressType: wallet.AddressTypeSegWitNative,
+			}
+			m.descriptorFirstAddress = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu"
+			m.descriptorWarnings = []string{"a very long warning that must be truncated to fit inside the terminal width without wrapping or overflowing"}
+			return m
+		},
+		"setup_descriptor_review_multisig": func(w *MockWalletManager) screenModel {
+			m := NewWalletSetupModel(w, nil)
+			m.step = StepMultisigImportReview
+			m.network = wallet.NetworkTestnet
+			m.descriptorIsMultisig = true
+			m.parsedDescriptor = &wallet.MultisigWalletConfig{
+				M: 2, N: 4, ScriptType: int(wallet.MultisigNativeSegwit),
+				Cosigners: []wallet.MultisigCosignerConfig{
+					{Fingerprint: "73c5da0a", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1M"},
+					{Fingerprint: "a1b2c3d4", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1N"},
+					{Fingerprint: "cafebabe", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1P"},
+					{Fingerprint: "deadbeef", Xpub: "tpubDC8msFGeGuwnKG9Upg7DM2b4DaRqg3CUZa5g8v2SRQ6K4NSkxUgd7HsL2XVbWm39yBA4LAxysQAm397zwQSQoQgewGiYZqrA9DsP4zbQ1Q"},
+				},
+			}
+			return m
+		},
 		"setup_hwi_devices": func(w *MockWalletManager) screenModel {
 			m := NewWalletSetupModel(w, nil)
 			m.step = StepHardwareWalletConnect

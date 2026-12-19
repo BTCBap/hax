@@ -280,10 +280,18 @@ func (m *WalletManager) ExportDescriptor(accountIndex uint32) (string, error) {
 	return desc.String(), nil
 }
 
-// ExportDescriptorUR returns the wallet descriptor encoded as a BC-UR string
-// suitable for QR code scanning by Sparrow and other compatible wallets.
-// Format: ur:crypto-output/<bytewords>
+// ExportDescriptorUR returns the first account's descriptor encoded as a
+// BC-UR string suitable for QR code scanning by Sparrow and other compatible
+// wallets. Format: ur:crypto-output/<bytewords>
 func (m *WalletManager) ExportDescriptorUR() (string, error) {
+	return m.ExportDescriptorURForAccount(0)
+}
+
+// ExportDescriptorURForAccount returns the descriptor UR for the given account
+// in a software wallet. Multisig and hardware wallets have a single
+// wallet-level descriptor, so the account index is ignored for them.
+// Format: ur:crypto-output/<bytewords>
+func (m *WalletManager) ExportDescriptorURForAccount(accountIndex uint32) (string, error) {
 	if !m.unlocked || m.data == nil {
 		return "", fmt.Errorf("wallet is locked")
 	}
@@ -296,10 +304,10 @@ func (m *WalletManager) ExportDescriptorUR() (string, error) {
 	if m.IsMultisig() {
 		return m.exportMultisigDescriptorUR(network)
 	}
-	return m.exportSingleSigDescriptorUR(network)
+	return m.exportSingleSigDescriptorUR(network, accountIndex)
 }
 
-func (m *WalletManager) exportSingleSigDescriptorUR(network int) (string, error) {
+func (m *WalletManager) exportSingleSigDescriptorUR(network int, accountIndex uint32) (string, error) {
 	// Determine script type
 	var scriptType string
 	var addrType AddressType
@@ -327,10 +335,18 @@ func (m *WalletManager) exportSingleSigDescriptorUR(network int) (string, error)
 		return "", fmt.Errorf("wallet not initialized")
 	}
 
-	if len(m.data.Accounts) == 0 {
-		return "", fmt.Errorf("no accounts")
+	m.dataMu.RLock()
+	accountCount := len(m.data.Accounts)
+	if uint64(accountIndex) >= uint64(accountCount) {
+		m.dataMu.RUnlock()
+		if accountCount == 0 {
+			return "", fmt.Errorf("no accounts")
+		}
+		return "", fmt.Errorf("account not found")
 	}
-	account := m.data.Accounts[0]
+	account := m.data.Accounts[accountIndex]
+	isMainnet := m.data.Network == "mainnet"
+	m.dataMu.RUnlock()
 	addrType = ParseAddressTypeString(account.AddressType)
 
 	fp, err := m.wallet.GetMasterFingerprintHex()
@@ -353,16 +369,16 @@ func (m *WalletManager) exportSingleSigDescriptorUR(network int) (string, error)
 		}
 		keyOrigin = fmt.Sprintf("%s/%dh/%dh/%dh", fp, customPurpose, customCoinType, customAccount)
 	} else {
-		xpub, err = m.wallet.GetExtendedPublicKey(0, addrType)
+		xpub, err = m.wallet.GetExtendedPublicKey(accountIndex, addrType)
 		if err != nil {
 			return "", fmt.Errorf("failed to get xpub: %w", err)
 		}
 		purpose := PurposeForAddressType(addrType)
 		coinType := uint32(1)
-		if m.data.Network == "mainnet" {
+		if isMainnet {
 			coinType = 0
 		}
-		keyOrigin = fmt.Sprintf("%s/%dh/%dh/0h", fp, purpose, coinType)
+		keyOrigin = fmt.Sprintf("%s/%dh/%dh/%dh", fp, purpose, coinType, accountIndex)
 	}
 
 	keyInfo, err := m.xpubToKeyInfo(xpub, keyOrigin, fp, "")
@@ -377,6 +393,81 @@ func (m *WalletManager) exportSingleSigDescriptorUR(network int) (string, error)
 		Keys:       []ur.KeyInfo{keyInfo},
 		Network:    network,
 	})
+}
+
+// AccountDescriptor carries one account's exported output descriptor.
+type AccountDescriptor struct {
+	Index       uint32
+	Name        string
+	AddressType string
+	Descriptor  string
+}
+
+// ExportAllDescriptors returns the wallet descriptors for every account in
+// account order. Multisig and hardware/descriptor wallets have a single
+// wallet-level descriptor.
+func (m *WalletManager) ExportAllDescriptors() ([]AccountDescriptor, error) {
+	if !m.unlocked || m.data == nil {
+		return nil, fmt.Errorf("wallet is locked")
+	}
+
+	if m.IsMultisig() || m.IsHardwareWallet() {
+		name := m.GetWalletName()
+		if name == "" {
+			name = "Multisig"
+		}
+		addressType := ""
+		if m.IsMultisig() {
+			m.dataMu.RLock()
+			if len(m.data.Accounts) > 0 {
+				addressType = m.data.Accounts[0].AddressType
+			}
+			if addressType == "" && m.data.Multisig != nil {
+				switch MultisigScriptType(m.data.Multisig.ScriptType) {
+				case MultisigLegacy:
+					addressType = "multisig_legacy"
+				case MultisigNestedSegwit:
+					addressType = "multisig_nested"
+				default:
+					addressType = "multisig_native"
+				}
+			}
+			m.dataMu.RUnlock()
+		} else if hw := m.GetHardwareWalletConfig(); hw != nil {
+			addressType = hw.AddressType
+		}
+		desc, err := m.ExportDescriptor(0)
+		if err != nil {
+			return nil, err
+		}
+		return []AccountDescriptor{{
+			Index:       0,
+			Name:        name,
+			AddressType: addressType,
+			Descriptor:  desc,
+		}}, nil
+	}
+
+	m.dataMu.RLock()
+	accounts := make([]AccountData, len(m.data.Accounts))
+	copy(accounts, m.data.Accounts)
+	m.dataMu.RUnlock()
+
+	descriptors := make([]AccountDescriptor, 0, len(accounts))
+	for i, account := range accounts {
+		idx := uint32(i) // #nosec G115 -- account count is tiny
+		desc, err := m.ExportDescriptor(idx)
+		if err != nil {
+			return nil, fmt.Errorf("account %d: %w", idx, err)
+		}
+		descriptors = append(descriptors, AccountDescriptor{
+			Index:       idx,
+			Name:        account.Name,
+			AddressType: account.AddressType,
+			Descriptor:  desc,
+		})
+	}
+	return descriptors, nil
 }
 
 func (m *WalletManager) exportMultisigDescriptorUR(network int) (string, error) {
@@ -507,6 +598,9 @@ func addrTypeToURScript(addrType AddressType) string {
 // DescriptorParseResult holds the result of parsing any output descriptor
 type DescriptorParseResult struct {
 	IsMultisig bool
+	// Network is the network family of the descriptor's extended keys
+	// ("mainnet" or "testnet").
+	Network string
 	// For multisig
 	MultisigConfig *MultisigWalletConfig
 	// For single-sig
@@ -541,6 +635,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, "no checksum provided")
 	}
 
+	network := descriptorNetwork(ast.Top)
 	switch ast.Top.(type) {
 	case *WSHMultiNode, *ShWSHMultiNode, *ShMultiNode:
 		config, msWarnings, err := parseMultisigDescriptor(descriptor)
@@ -550,6 +645,7 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, msWarnings...)
 		return &DescriptorParseResult{
 			IsMultisig:     true,
+			Network:        network,
 			MultisigConfig: config,
 			Warnings:       warnings,
 		}, nil
@@ -561,12 +657,85 @@ func ParseDescriptor(descriptor string) (*DescriptorParseResult, error) {
 		warnings = append(warnings, ssWarnings...)
 		return &DescriptorParseResult{
 			IsMultisig:      false,
+			Network:         network,
 			SingleSigConfig: config,
 			Warnings:        warnings,
 		}, nil
 	default:
 		return nil, fmt.Errorf("unrecognized descriptor format: expected wpkh(...), sh(wpkh(...)), tr(...), pkh(...), or multisig variant")
 	}
+}
+
+// descriptorNetwork returns the network family of the first key in a parsed
+// descriptor AST. The parser guarantees every key in a descriptor shares one
+// network family.
+func descriptorNetwork(top Node) string {
+	switch n := top.(type) {
+	case *PKHNode:
+		return n.Key.Network
+	case *WPKHNode:
+		return n.Key.Network
+	case *SHWPKHNode:
+		return n.Key.Network
+	case *TRNode:
+		return n.Key.Network
+	case *WSHMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	case *ShWSHMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	case *ShMultiNode:
+		return firstDescriptorKeyNetwork(n.Keys)
+	default:
+		return ""
+	}
+}
+
+func firstDescriptorKeyNetwork(keys []Key) string {
+	if len(keys) == 0 {
+		return ""
+	}
+	return keys[0].Network
+}
+
+// FirstReceiveAddress derives the first receive address (change 0, index 0)
+// for the parsed descriptor on network. It returns the address a watch-only
+// wallet created from the descriptor will show first.
+func (r *DescriptorParseResult) FirstReceiveAddress(network string) (string, error) {
+	if r == nil {
+		return "", fmt.Errorf("no descriptor to preview")
+	}
+	params, err := ParamsForNetwork(network)
+	if err != nil {
+		return "", err
+	}
+	if r.IsMultisig {
+		if r.MultisigConfig == nil {
+			return "", fmt.Errorf("missing multisig descriptor configuration")
+		}
+		cfg := r.MultisigConfig
+		if len(cfg.Cosigners) == 0 || len(cfg.Cosigners) > 15 {
+			return "", fmt.Errorf("unsupported cosigner count %d", len(cfg.Cosigners))
+		}
+		pubKeys := make([][]byte, 0, len(cfg.Cosigners))
+		for _, cosigner := range cfg.Cosigners {
+			pubKey, err := DeriveChildPubKey(cosigner.Xpub, 0, 0, params)
+			if err != nil {
+				return "", err
+			}
+			pubKeys = append(pubKeys, pubKey)
+		}
+		address, _, err := GenerateMultisigAddress(&MultisigConfig{
+			M:          cfg.M,
+			N:          cfg.N,
+			ScriptType: MultisigScriptType(cfg.ScriptType),
+			Unsorted:   cfg.Unsorted,
+		}, pubKeys, params)
+		return address, err
+	}
+	if r.SingleSigConfig == nil {
+		return "", fmt.Errorf("missing single-sig descriptor configuration")
+	}
+	return DeriveAddressFromXpub(r.SingleSigConfig.Xpub, 0, 0, r.SingleSigConfig.AddressType, params)
 }
 
 // parseSingleSigDescriptor parses single-sig descriptors
