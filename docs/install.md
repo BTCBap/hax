@@ -41,7 +41,7 @@ sh install.sh --help       # show all options
 
 | Variable | Effect |
 |---|---|
-| `HAX_VERSION` | Release tag to install, for example `v1.5.0` |
+| `HAX_VERSION` | Release tag to install, for example `v1.6.0` |
 | `HAX_INSTALL_DIR` | Directory to install hax into |
 | `HAX_NO_SUDO=1` | Same as `--no-sudo`; always use `~/.local/bin` |
 | `HAX_DESKTOP=1` | Same as `--desktop` |
@@ -113,7 +113,7 @@ Each archive contains the hax binary (`hax`, or `hax.exe` on Windows). macOS arc
 Each release publishes archives for Linux, macOS, and Windows, plus `checksums.txt`, a Sigstore bundle for it, and a SLSA build-provenance attestation. Verify before running:
 
 ```bash
-VERSION=v1.5.0   # the release you downloaded
+VERSION=v1.6.0   # the release you downloaded
 # 1. Verify the checksum manifest was signed by this repo's release workflow
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \

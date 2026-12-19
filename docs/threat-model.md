@@ -19,7 +19,7 @@ In scope:
 
 Out of scope for now:
 
-- Supply-chain hardening for release artifacts
+- Compromise of GitHub, the release workflow runner, or the build toolchain
 - Protection against a fully compromised local machine
 - Third-party firmware flaws in hardware wallets
 - Strong anonymity guarantees
@@ -48,7 +48,7 @@ Out of scope for now:
 
 ## Main Risks To Reduce Before v1
 
-- Network mix-ups between testnet and future mainnet support
+- Network mix-ups between mainnet and testnet4
 - Transaction-preview mistakes that hide abnormal fees or wrong change
 - Recovery failures caused by incomplete backup or restore coverage
 - Hardware-wallet interoperability gaps across device families
@@ -57,8 +57,8 @@ Out of scope for now:
 ## Current Mitigations
 
 - Explicit per-wallet network; recipient addresses strictly validated against it (no cross-network fallback)
-- Active network shown in the UI, mainnet highlighted
-- Encrypted wallet files at rest
+- Test-network wallets show a TESTNET4 tag in the UI; mainnet wallets show no network badge
+- Encrypted wallet files at rest (AES-256-GCM with Argon2id)
 - PSBT-based signing flow
 - Fee estimates only from the configured Electrum or Core backend (no third-party HTTP fee APIs); failed estimates surface as unavailable rather than invented rates
 - Existing automated tests across wallet, backend, and UI packages
@@ -70,5 +70,4 @@ Out of scope for now:
 
 - Production-ready mainnet safety
 - Formal verification
-- Reproducible builds with signed attestations
-- Resistance to malware on the local host
+- Resistance to malware on the local host or to compromise of the release pipeline and signing identity
