@@ -1067,6 +1067,56 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+func TestDashboardPendingLayoutStable(t *testing.T) {
+	confirmed := api.Transaction{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 100}}
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			zero := dashboardWithTransactions(NewMockWalletManager(), size.w, size.h,
+				[]api.Transaction{confirmed})
+			twoTxs := append([]api.Transaction{confirmed}, pendingDashboardTxs()...)
+			two := dashboardWithTransactions(NewMockWalletManager(), size.w, size.h, twoTxs)
+
+			zeroView := zero.View()
+			twoView := two.View()
+			wantLines := requireLineCount(t, zeroView)
+			if got := requireLineCount(t, twoView); got != wantLines {
+				t.Fatalf("pending header changed line count from %d to %d", wantLines, got)
+			}
+			for _, label := range []string{"Balance:", "Recent Activity", "Network Fees", "Menu"} {
+				if got, want := requireTextPosition(t, twoView, label), requireTextPosition(t, zeroView, label); got != want {
+					t.Fatalf("%q moved from %+v to %+v", label, want, got)
+				}
+			}
+			twoLines := strings.Split(stripANSI(twoView), "\n")
+			zeroLines := strings.Split(stripANSI(zeroView), "\n")
+			chipRow := -1
+			for i, line := range twoLines {
+				if strings.Contains(line, "○ 2 pending") {
+					chipRow = i
+					break
+				}
+			}
+			if chipRow < 0 {
+				t.Fatalf("pending header chip missing:\n%s", stripANSI(twoView))
+			}
+			if inside := strings.Trim(zeroLines[chipRow], "│ "); inside != "" {
+				t.Fatalf("zero pending slot is not blank: %q", zeroLines[chipRow])
+			}
+			assertFits(t, twoView, size.w)
+
+			highlighted := two.highlightPendingTx("p1")
+			hlView := highlighted.View()
+			if got := requireLineCount(t, hlView); got != wantLines {
+				t.Fatalf("landing highlight changed line count from %d to %d", wantLines, got)
+			}
+			assertFits(t, hlView, size.w)
+		})
+	}
+}
+
 // Descriptor review reserves fixed rows for derivation, first address, the
 // watch-only note and warnings so switching between single-sig and multisig,
 // or having warnings or not, never changes the screen height.

@@ -39,7 +39,10 @@ func TestViews_FitIn80Columns(t *testing.T) {
 		"splash":    func(*MockWalletManager) screenModel { return NewSplashModel() },
 		"unlock":    func(w *MockWalletManager) screenModel { return NewUnlockModel(w) },
 		"dashboard": func(w *MockWalletManager) screenModel { return NewMainDashboardModel(w, nil) },
-		"receive":   func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
+		"dashboard_pending": func(w *MockWalletManager) screenModel {
+			return dashboardWithTransactions(w, 80, 24, pendingDashboardTxs())
+		},
+		"receive": func(w *MockWalletManager) screenModel { return NewReceiveModel(w) },
 		"receive_used": func(w *MockWalletManager) screenModel {
 			w.GetAccountsFn = func() []wallet.AccountData {
 				return []wallet.AccountData{{Addresses: []wallet.AddressData{{

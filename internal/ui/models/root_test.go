@@ -354,3 +354,30 @@ func TestRootModel_TerminalProgressIdleOnDashboard(t *testing.T) {
 		t.Errorf("dashboard progress bar = %+v, want nil", bar)
 	}
 }
+
+func TestRootModel_PendingHighlightOnDashboard(t *testing.T) {
+	m := NewRootModel(NewMockWalletManager(), nil)
+	model, _ := m.Update(NavigateMsg{Target: StateMainDashboard, PendingTxID: "p1"})
+	r := model.(RootModel)
+	dash, ok := r.mainDashboardModel.(MainDashboardModel)
+	if !ok {
+		t.Fatalf("dashboard model has type %T", r.mainDashboardModel)
+	}
+	if dash.highlightPendingTxID != "p1" {
+		t.Fatalf("new dashboard highlight = %q, want p1", dash.highlightPendingTxID)
+	}
+
+	model, _ = r.Update(NavigateMsg{Target: StateMainDashboard})
+	r = model.(RootModel)
+	dash = r.mainDashboardModel.(MainDashboardModel)
+	if dash.highlightPendingTxID != "" {
+		t.Fatalf("plain dashboard return highlight = %q, want empty", dash.highlightPendingTxID)
+	}
+
+	model, _ = r.Update(NavigateMsg{Target: StateMainDashboard, PendingTxID: "p2"})
+	r = model.(RootModel)
+	dash = r.mainDashboardModel.(MainDashboardModel)
+	if dash.highlightPendingTxID != "p2" {
+		t.Fatalf("existing dashboard highlight = %q, want p2", dash.highlightPendingTxID)
+	}
+}
