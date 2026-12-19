@@ -10,6 +10,26 @@ Manual checks; they need a person, real funds, or real devices.
 - [ ] Fill in the [hardware wallet and multisig matrix](docs/hardware-wallet-compatibility.md) with real-device results
 - [ ] Test release binaries on macOS, Linux, and Windows
 
+## Shipped since v1.5.0
+
+- [x] Privacy check on send review, and confirmed coins preferred in automatic selection
+- [x] Freeze coins from Send's coin selection, and search UTXOs by address, label or transaction id
+- [x] Mempool fee histogram on the Fees screen, and fee estimate source and age on Send
+- [x] Warn when the shown receive address was already used
+- [x] Connection diagnostics panel and network-scoped recent servers
+- [x] BIP322 message signing for native SegWit and Taproot seed wallets
+- [x] BIP329 input records and "spent from" labels in transaction details
+- [x] Configurable or disabled block explorer links (`explorer_url`)
+- [x] Bitcoin Core cookie file authentication
+- [x] Multisig signing shows who needs to sign next
+- [x] Grouped amounts while typing, with separator-tolerant paste parsing
+- [x] Generic descriptor parser, first-class descriptor import, per-account and all-account export with matching QR
+- [x] Multi-part UR QR send and receive for PSBTs
+- [x] Pending chips after broadcast and in the header
+- [x] Friendly empty states and no-match messages
+- [x] Switch wallets without quitting (`L`)
+- [x] Faster history search, Dashboard and UTXO views on large wallets
+
 ## Next
 
 - [x] Connection resilience: clear status when the server drops, automatic reconnect with backoff, visible "reconnecting" state
