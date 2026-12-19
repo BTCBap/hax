@@ -425,7 +425,7 @@ func (m FeesModel) renderStatus(width int) string {
 	case m.estimates != nil:
 		return styles.DimText.Render(feesUpdatedLabel(time.Now(), m.updatedAt))
 	default:
-		return styles.DimText.Render("no estimates yet")
+		return dimKeyHint("No fee estimates yet. Press ", "r", " to refresh.")
 	}
 }
 

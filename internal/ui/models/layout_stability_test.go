@@ -1067,6 +1067,238 @@ func TestSendCompleteExplorerOffLayoutStable(t *testing.T) {
 	}
 }
 
+func TestDashboardEmptyStateLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			mock := NewMockWalletManager()
+			mock.IsUnlockedFn = func() bool { return true }
+			empty := NewMainDashboardModel(mock, nil)
+			updated, _ := empty.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			empty = updated.(MainDashboardModel)
+			empty.loading = false
+			view := empty.View()
+			plain := stripANSI(view)
+			flat := strings.Join(strings.Fields(strings.NewReplacer("│", " ", "\n", " ").Replace(plain)), " ")
+			for _, want := range []string{
+				"No payments yet.",
+				"Press r to receive your first one.",
+			} {
+				if !strings.Contains(flat, want) {
+					t.Fatalf("empty dashboard missing %q:\n%s", want, plain)
+				}
+			}
+			assertFits(t, view, size.w)
+			if got := requireLineCount(t, view); got > size.h {
+				t.Fatalf("empty dashboard has %d lines, terminal is %d high", got, size.h)
+			}
+
+			withTx := empty
+			withTx.recentTxs = []api.Transaction{{
+				TxID: strings.Repeat("ab", 32),
+				Vout: []api.Vout{{ScriptpubkeyAddress: "tb1q_our_addr", Value: 45_000}},
+				Status: api.Status{
+					Confirmed: true, BlockHeight: 90, BlockTime: time.Now().Unix(),
+				},
+			}}
+			if got, want := requireLineCount(t, withTx.View()), requireLineCount(t, view); got != want {
+				t.Fatalf("empty dashboard has %d lines, populated has %d", want, got)
+			}
+		})
+	}
+}
+
+func TestUTXOsEmptyAndNoMatchLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			populated := utxoLayoutModel(t, size.w, size.h)
+			assertFits(t, populated.View(), size.w)
+			wantLines := requireLineCount(t, populated.View())
+
+			empty := NewUTXOsModel(NewMockWalletManager(), nil)
+			updated, _ := empty.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			empty = updated.(UTXOsModel)
+			emptyView := empty.View()
+			emptyPlain := stripANSI(emptyView)
+			for _, want := range []string{
+				"No coins yet. Your first receive will appear here.",
+				"esc",
+				"r to receive",
+			} {
+				if !strings.Contains(emptyPlain, want) {
+					t.Fatalf("empty coins view missing %q:\n%s", want, emptyPlain)
+				}
+			}
+			assertFits(t, emptyView, size.w)
+			if got := requireLineCount(t, emptyView); got != wantLines {
+				t.Fatalf("empty coins view has %d lines, want %d", got, wantLines)
+			}
+
+			noMatch := populated
+			noMatch = openUTXOFilter(noMatch)
+			noMatch = typeUTXOFilterText(noMatch, "no-such-coin")
+			model, _ := noMatch.Update(keyCode(tea.KeyEnter))
+			noMatch = model.(UTXOsModel)
+			view := noMatch.View()
+			plain := stripANSI(view)
+			if !strings.Contains(plain, `No coins match "no-such-coin"`) {
+				t.Fatalf("no-match coins view missing message:\n%s", plain)
+			}
+			assertFits(t, view, size.w)
+			if got := requireLineCount(t, view); got != wantLines {
+				t.Fatalf("no-match coins view has %d lines, want %d", got, wantLines)
+			}
+
+			long := populated
+			long = openUTXOFilter(long)
+			long = typeUTXOFilterText(long, strings.Repeat("q", 100))
+			model, _ = long.Update(keyCode(tea.KeyEnter))
+			long = model.(UTXOsModel)
+			longView := long.View()
+			longPlain := stripANSI(longView)
+			if !strings.Contains(longPlain, "No coins match \"qq") || !strings.Contains(longPlain, "…\"") {
+				t.Fatalf("long no-match query was not truncated:\n%s", longPlain)
+			}
+			assertFits(t, longView, size.w)
+			if got := requireLineCount(t, longView); got != wantLines {
+				t.Fatalf("long no-match coins view has %d lines, want %d", got, wantLines)
+			}
+		})
+	}
+}
+
+func TestHistorySearchNoMatchLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			m, _ := newTestHistory(t)
+			resized, _ := m.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			m = resized.(TransactionHistoryModel)
+			model, _ := m.Update(TransactionsMsg{
+				Transactions: sampleTransactions(), BlockHeight: 200,
+			})
+			base := model.(TransactionHistoryModel)
+			base.fadeIn = 1.0
+			base.searchQuery = "aabb"
+			base.updateTableData()
+			if len(base.filteredTransactions) == 0 {
+				t.Fatal("search fixture matched nothing")
+			}
+			baseView := base.View()
+			assertFits(t, baseView, size.w)
+			wantLines := requireLineCount(t, baseView)
+
+			noMatch := base
+			noMatch.searchQuery = "no-such-transaction"
+			noMatch.updateTableData()
+			view := noMatch.View()
+			plain := stripANSI(view)
+			if !strings.Contains(plain, `No transactions match "no-such-transaction"`) {
+				t.Fatalf("no-match history view missing message:\n%s", plain)
+			}
+			assertFits(t, view, size.w)
+			if got := requireLineCount(t, view); got != wantLines {
+				t.Fatalf("no-match history view has %d lines, want %d", got, wantLines)
+			}
+
+			long := base
+			long.searchQuery = strings.Repeat("z", 100)
+			long.updateTableData()
+			longView := long.View()
+			longPlain := stripANSI(longView)
+			if !strings.Contains(longPlain, "No transactions match \"zz") || !strings.Contains(longPlain, "…\"") {
+				t.Fatalf("long history query was not truncated:\n%s", longPlain)
+			}
+			assertFits(t, longView, size.w)
+			if got := requireLineCount(t, longView); got != wantLines {
+				t.Fatalf("long no-match history view has %d lines, want %d", got, wantLines)
+			}
+		})
+	}
+}
+func TestAddressesEmptyStateLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			populated := NewAddressesModel(NewMockWalletManager(), nil)
+			populated.receiveAddresses = []AddrDisplayInfo{{
+				Address: verifyTestAddress,
+				Path:    verifyTestPath,
+				Index:   0,
+			}}
+			populated.updateTable()
+			model, _ := populated.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			populated = model.(AddressesModel)
+			populatedView := populated.View()
+			assertFits(t, populatedView, size.w)
+			wantLines := requireLineCount(t, populatedView)
+			wantHelp := requireTextPosition(t, populatedView, "esc back")
+
+			empty := NewAddressesModel(NewMockWalletManager(), nil)
+			model, _ = empty.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+			empty = model.(AddressesModel)
+			view := empty.View()
+			plain := stripANSI(view)
+			for _, want := range []string{
+				"No addresses yet.",
+				"Press r to refresh after the wallet syncs.",
+			} {
+				if !strings.Contains(plain, want) {
+					t.Fatalf("empty addresses view missing %q:\n%s", want, plain)
+				}
+			}
+			assertFits(t, view, size.w)
+			if got := requireLineCount(t, view); got != wantLines {
+				t.Fatalf("empty addresses view has %d lines, want %d", got, wantLines)
+			}
+			if got := requireTextPosition(t, view, "esc back"); got != wantHelp {
+				t.Fatalf("addresses help moved from %+v to %+v", wantHelp, got)
+			}
+		})
+	}
+}
+
+func TestFeesNoDataStateLayoutStable(t *testing.T) {
+	for _, size := range []struct {
+		name string
+		w, h int
+	}{{"80x24", 80, 24}, {"120x40", 120, 40}} {
+		t.Run(size.name, func(t *testing.T) {
+			base := feesTestModel(t)
+			base.width, base.height = size.w, size.h
+			baseView := base.View()
+			assertFits(t, baseView, size.w)
+			wantLines := requireLineCount(t, baseView)
+			wantHint := requireTextPosition(t, baseView, "r refresh")
+
+			noData := base
+			noData.estimates = nil
+			noData.updatedAt = time.Time{}
+			view := noData.View()
+			plain := stripANSI(view)
+			if !strings.Contains(plain, "No fee estimates yet. Press r to refresh.") {
+				t.Fatalf("no-data fees view missing next action:\n%s", plain)
+			}
+			assertFits(t, view, size.w)
+			if got := requireLineCount(t, view); got != wantLines {
+				t.Fatalf("no-data fees view has %d lines, want %d", got, wantLines)
+			}
+			if got := requireTextPosition(t, view, "r refresh"); got != wantHint {
+				t.Fatalf("fees hint moved from %+v to %+v", wantHint, got)
+			}
+		})
+	}
+}
+
 func TestDashboardPendingLayoutStable(t *testing.T) {
 	confirmed := api.Transaction{TxID: "c", Status: api.Status{Confirmed: true, BlockTime: 100}}
 	for _, size := range []struct {

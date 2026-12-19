@@ -27,6 +27,7 @@ This is a lightweight project changelog, not a strict release ledger.
 - BIP329 export and import include input records, and transaction details show which labeled coin each input spent.
 
 ### Changed
+- Empty Dashboard and UTXO screens say what to do next, and searches with no matches say so.
 - Descriptor import uses a full parser: multipath <0;1>/*, h-style hardened steps and precise error positions.
 - Importing a descriptor checks its network before asking for a name and password, and the review shows the derivation path and first address to compare with your other wallet.
 - Connection setup form rows use the shared FixedWidth style, including the Cookie file row.
