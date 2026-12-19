@@ -429,7 +429,7 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		styles.SetDarkBackground(msg.IsDark())
 		cmds = append(cmds, m.refreshTheme())
 	case BackendChosenMsg:
-		return m, m.applySavedBackend(msg.Then)
+		return m, m.applySavedBackend(msg.Then, msg.FallbackBackend)
 	case ChooseServerMsg:
 		m.setupNetwork = msg.Network
 		return m.Update(NavigateMsg{Target: StateConnectionSetup})
@@ -441,7 +441,12 @@ func (m RootModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		var restart tea.Cmd
 		m, restart = m.restartListener()
-		return m, tea.Batch(restart, Navigate(msg.Then))
+		m.clearPerServerCaches()
+		navModel, navCmd := m.Update(NavigateMsg{
+			Target:  msg.Then,
+			Refresh: msg.Then == StateMainDashboard,
+		})
+		return navModel, tea.Batch(restart, navCmd)
 	case NavigateMsg:
 		prevState := m.state
 
@@ -1175,7 +1180,7 @@ func renderScrollableView(height, scrollOffset int, header, content, footer stri
 // applySavedBackend switches the wallet manager to the backend saved in
 // config, then returns to the unlock screen. Errors are left for the next
 // unlock attempt to report.
-func (m RootModel) applySavedBackend(then AppState) tea.Cmd {
+func (m RootModel) applySavedBackend(then AppState, fallback *backend.BackendConfig) tea.Cmd {
 	wm, cm := m.walletManager, m.configManager
 	return func() tea.Msg {
 		if wm == nil || cm == nil {
@@ -1192,10 +1197,44 @@ func (m RootModel) applySavedBackend(then AppState) tea.Cmd {
 		if err == nil {
 			err = wm.SetBackend(b)
 		}
+		if err == nil && then == StateSettings && wm.IsUnlocked() && pinMismatch(wm.GetState()) != nil {
+			// A changed server key needs the dashboard re-trust prompt.
+			then = StateMainDashboard
+		}
 		if err != nil {
 			debugLog("[ROOT] apply backend: %v", err)
+			if fallback != nil {
+				if current, loadErr := cm.Load(); loadErr == nil && current != nil {
+					current.Backend = fallback
+					if saveErr := cm.Save(current); saveErr != nil {
+						debugLog("[ROOT] restore previous backend config: %v", saveErr)
+					}
+				}
+			}
 		}
 		return BackendChangedMsg{Then: then, Err: err}
+	}
+}
+
+// clearPerServerCaches drops UI state derived from the previous server so the
+// next screen activation reads it from the newly connected backend.
+func (m *RootModel) clearPerServerCaches() {
+	m.transactionHistoryModel = nil
+	m.addressesModel = nil
+	m.utxosModel = nil
+	m.feesModel = nil
+	m.settingsModel = nil
+	m.connectionSetupModel = nil
+	m.receiveModel = nil
+	m.sendModel = nil
+	switch dm := m.mainDashboardModel.(type) {
+	case MainDashboardModel:
+		m.mainDashboardModel = dm.resetForBackendSwitch()
+	case *MainDashboardModel:
+		if dm != nil {
+			reset := dm.resetForBackendSwitch()
+			m.mainDashboardModel = &reset
+		}
 	}
 }
 

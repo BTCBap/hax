@@ -5,6 +5,8 @@ This is a lightweight project changelog, not a strict release ledger.
 ## [Unreleased]
 
 ### Added
+- Connection setup lists recent servers only for the wallet's network, confirms before removing one, keeps the previous server on a failed switch, routes changed server keys to the dashboard re-trust prompt, and clears cached server data after a switch.
+
 - Switch wallets with L to lock the current wallet and choose another from the unlock screen.
 - A pending chip shows after broadcast and the Dashboard header shows how many transactions are pending.
 - Settings descriptor export can switch between accounts and save every account's descriptor in one file; the descriptor QR now matches the chosen account.

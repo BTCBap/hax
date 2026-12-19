@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -166,5 +167,55 @@ func TestLoadExplorerURL(t *testing.T) {
 	}
 	if got.ExplorerURL != "" {
 		t.Fatalf("old config explorer_url = %q, want empty", got.ExplorerURL)
+	}
+}
+
+func TestLoadOldConfigWithoutServerNetwork(t *testing.T) {
+	cm := newTestConfigManager(t)
+	raw := `{
+  "version": 1,
+  "first_run_complete": true,
+  "last_wallet_name": "old-wallet",
+  "backend": {
+    "type": "electrum",
+    "network": "mainnet",
+    "electrum": {"host": "electrum.blockstream.info", "port": 50002, "use_ssl": true}
+  },
+  "recent_servers": [
+    {"name": "Blockstream", "host": "electrum.blockstream.info", "port": 50002, "use_ssl": true}
+  ],
+  "display_unit": "bitcoin",
+  "gap_limit": 30,
+  "auto_lock_minutes": 15,
+  "stealth_mode": true
+}`
+	if err := os.WriteFile(cm.ConfigPath(), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := cm.Load()
+	if err != nil {
+		t.Fatalf("old config failed to load: %v", err)
+	}
+	if len(got.RecentServers) != 1 || got.RecentServers[0].Name != "Blockstream" || got.RecentServers[0].Network != "" {
+		t.Fatalf("recent servers = %+v", got.RecentServers)
+	}
+	if got.AutoLockMinutes != 15 || !got.StealthMode || got.GapLimit != 30 || got.DisplayUnit != DisplayUnitBitcoin {
+		t.Fatalf("old fields changed: %+v", got)
+	}
+	// Re-saving an old config keeps the new field omitted.
+	if err := cm.Save(got); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	data, err := os.ReadFile(cm.ConfigPath())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	recent := doc["recent_servers"].([]any)[0].(map[string]any)
+	if _, ok := recent["network"]; ok {
+		t.Fatalf("legacy recent server gained a network field:\n%s", data)
 	}
 }

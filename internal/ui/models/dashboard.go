@@ -105,6 +105,23 @@ func NewMainDashboardModel(walletManager WalletService, configManager *config.Co
 	return m
 }
 
+// resetForBackendSwitch drops data cached from the previous server.
+func (m MainDashboardModel) resetForBackendSwitch() MainDashboardModel {
+	m.balance = 0
+	m.balanceLoaded = false
+	m.balanceValue = 0
+	m.balanceTarget = 0
+	m.balanceVel = 0
+	m.err = nil
+	m.loading = true
+	m.blockHeight = 0
+	m.retrustPrompt = nil
+	m.retrustErr = nil
+	m.recentTxs = nil
+	m.recentTxTotal = 0
+	return m
+}
+
 // dashboardAddressSet collects every wallet-owned address from accounts.
 func dashboardAddressSet(accounts []wallet.AccountData) map[string]bool {
 	set := make(map[string]bool)

@@ -2,6 +2,7 @@ package wallet
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -137,9 +138,13 @@ func (m *WalletManager) SetBackend(b backend.BitcoinBackend) error {
 	}
 
 	// Test the new backend first so a bad server leaves the current one
-	// connected and syncing.
-	if err := b.TestConnection(); err != nil {
-		return fmt.Errorf("backend connection test failed: %w", err)
+	// connected and syncing. A changed pinned key is different: install the
+	// backend and let the dashboard's re-trust flow hold it until the user
+	// explicitly accepts the new key (the pin itself stays unchanged here).
+	testErr := b.TestConnection()
+	var pinErr *backend.PinMismatchError
+	if testErr != nil && !errors.As(testErr, &pinErr) {
+		return fmt.Errorf("backend connection test failed: %w", testErr)
 	}
 	// An open wallet only switches to a server on its own network.
 	if network := m.GetNetwork(); m.unlocked && network != "" {
@@ -159,6 +164,13 @@ func (m *WalletManager) SetBackend(b backend.BitcoinBackend) error {
 	m.resetNetworkVerified()
 
 	m.invalidateBlockchainCache()
+	m.prevTxs.clear()
+	if m.state != nil {
+		m.state.ResetForBackendSwitch()
+		if pinErr != nil {
+			m.state.SetError(pinErr)
+		}
+	}
 
 	if m.unlocked {
 		if m.scanCancel != nil {
@@ -201,6 +213,7 @@ func (m *WalletManager) invalidateBlockchainCache() {
 	m.cache.FeesUpdatedAt = time.Time{}
 
 	for addr := range m.cache.Addresses {
+		m.cache.Addresses[addr].HasHistory = false
 		m.cache.Addresses[addr].Balance = 0
 		m.cache.Addresses[addr].LastChecked = time.Time{}
 	}

@@ -1,6 +1,7 @@
 package models
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -44,6 +45,9 @@ type ConnectionTestMsg struct {
 	ProtocolVersion string
 	BlockHeight     int64
 	CertFingerprint string
+	// PinMismatch is set when the server's TLS key differs from the pinned
+	// one; the connection can be saved and re-trusted from the dashboard.
+	PinMismatch *backend.PinMismatchError
 }
 
 // ConnectionSetupModel handles connection configuration
@@ -79,8 +83,17 @@ type ConnectionSetupModel struct {
 	useTor bool
 	useSSL bool
 
-	// Recent servers loaded from config
-	recentServers []backend.SavedServer
+	// Recent servers loaded from config and filtered for this network.
+	allRecentServers []backend.SavedServer
+	recentServers    []backend.SavedServer
+	// pendingRemove holds a recent server awaiting confirmation.
+	pendingRemove *backend.SavedServer
+
+	// previousBackend restores the saved config if applying a new server fails.
+	previousBackend *backend.BackendConfig
+
+	// pinMismatch is set when the server's TLS key changed during testing.
+	pinMismatch *backend.PinMismatchError
 
 	// Server info from last successful test
 	serverSoftware  string
@@ -113,12 +126,26 @@ func (m *ConnectionSetupModel) setNetwork(network string) {
 		m.network = "mainnet"
 	case "testnet":
 		m.network = "testnet"
+	default:
+		return
 	}
+	m.pendingRemove = nil
+	m.recentServers = recentServersForNetwork(m.allRecentServers, m.network)
+	maxIndex := m.customServerIndex()
+	if m.cursor > maxIndex {
+		m.cursor = maxIndex
+	}
+	m.customServer = m.cursor == maxIndex
 }
 
 // BackendChosenMsg asks the root model to apply the saved backend config to
 // the wallet manager and return to the unlock screen.
-type BackendChosenMsg struct{ Then AppState }
+type BackendChosenMsg struct {
+	Then AppState
+	// FallbackBackend, when set, is written back to config if applying the
+	// newly saved backend fails so the file matches the running connection.
+	FallbackBackend *backend.BackendConfig
+}
 
 // NewConnectionSetupModel creates a new connection setup model
 func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettings bool) ConnectionSetupModel {
@@ -156,12 +183,15 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 	torPortInput.CharLimit = 5
 	torPortInput.SetWidth(10)
 
-	var recentServers []backend.SavedServer
+	var allRecentServers []backend.SavedServer
+	var previousBackend *backend.BackendConfig
 	if configManager != nil {
 		if cfg, err := configManager.Load(); err == nil && cfg != nil {
-			recentServers = cfg.RecentServers
+			allRecentServers = cfg.RecentServers
+			previousBackend = cfg.Backend
 		}
 	}
+	recentServers := recentServersForNetwork(allRecentServers, "testnet")
 
 	return ConnectionSetupModel{
 		step:             StepChooseBackend,
@@ -177,7 +207,9 @@ func NewConnectionSetupModel(configManager *config.ConfigManager, returnToSettin
 		torPortInput:     torPortInput,
 		network:          "testnet",
 		useSSL:           true,
+		allRecentServers: allRecentServers,
 		recentServers:    recentServers,
+		previousBackend:  previousBackend,
 		returnToSettings: returnToSettings,
 	}
 }
@@ -188,7 +220,7 @@ func (m ConnectionSetupModel) Init() tea.Cmd {
 
 // CapturesTextInput reports whether a connection field owns the keyboard.
 func (m ConnectionSetupModel) CapturesTextInput() bool {
-	return m.hostInput.Focused() || m.portInput.Focused() ||
+	return m.pendingRemove != nil || m.hostInput.Focused() || m.portInput.Focused() ||
 		m.userInput.Focused() || m.passInput.Focused() ||
 		m.cookieInput.Focused() || m.torPortInput.Focused()
 }
@@ -213,12 +245,14 @@ func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 		if msg.Success {
 			m.buttonState = ButtonSuccess
 			m.err = nil
+			m.pinMismatch = msg.PinMismatch
 			m.serverSoftware = msg.ServerSoftware
 			m.protocolVersion = msg.ProtocolVersion
 			m.blockHeight = msg.BlockHeight
 			m.certFingerprint = msg.CertFingerprint
 		} else {
 			m.buttonState = ButtonRetry
+			m.pinMismatch = nil
 			m.err = msg.Error
 		}
 
@@ -228,6 +262,10 @@ func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			return m, tea.Quit
 
 		case "esc":
+			if m.pendingRemove != nil {
+				m.pendingRemove = nil
+				return m, nil
+			}
 			if m.step == StepChooseBackend {
 				if m.returnToSettings {
 					return m, Navigate(StateSettings)
@@ -239,7 +277,17 @@ func (m ConnectionSetupModel) Update(msg tea.Msg) (screenModel, tea.Cmd) {
 			}
 			m.step = m.getPreviousStep()
 			m.buttonState = ButtonConnect
+			m.pinMismatch = nil
 			m.err = nil
+			return m, nil
+		}
+
+		if m.pendingRemove != nil {
+			if msg.String() == "y" || msg.String() == "Y" {
+				m = m.confirmRemoveRecent()
+			} else {
+				m.pendingRemove = nil
+			}
 			return m, nil
 		}
 
@@ -411,20 +459,12 @@ func (m ConnectionSetupModel) handleConfigureElectrum(msg tea.KeyPressMsg) (scre
 		m.err = nil
 		return m, nil
 	case "x", "X":
-		// Delete recent server under cursor
+		// Ask before deleting a recent server under the cursor.
 		publicCount := len(backend.PublicElectrumServers[m.network])
 		recentIdx := m.cursor - publicCount
 		if recentIdx >= 0 && recentIdx < len(m.recentServers) {
-			m.recentServers = append(m.recentServers[:recentIdx], m.recentServers[recentIdx+1:]...)
-			// Adjust cursor if needed
-			if m.cursor >= m.customServerIndex() {
-				m.cursor = m.customServerIndex()
-				m.customServer = true
-			}
-			// Persist the deletion
-			if err := m.saveRecentServers(); err != nil {
-				m.err = fmt.Errorf("could not save recent servers: %w", err)
-			}
+			pending := m.recentServers[recentIdx]
+			m.pendingRemove = &pending
 		}
 		return m, nil
 	}
@@ -435,6 +475,32 @@ func (m ConnectionSetupModel) handleConfigureElectrum(msg tea.KeyPressMsg) (scre
 	}
 
 	return m, nil
+}
+
+// confirmRemoveRecent deletes the recent server awaiting confirmation and
+// persists only that removal so other networks and settings stay untouched.
+func (m ConnectionSetupModel) confirmRemoveRecent() ConnectionSetupModel {
+	if m.pendingRemove == nil {
+		return m
+	}
+	removed := *m.pendingRemove
+	m.pendingRemove = nil
+	kept := make([]backend.SavedServer, 0, len(m.allRecentServers))
+	for _, rs := range m.allRecentServers {
+		if !sameServerEndpoint(rs, removed) {
+			kept = append(kept, rs)
+		}
+	}
+	m.allRecentServers = kept
+	m.recentServers = recentServersForNetwork(kept, m.network)
+	if m.cursor >= m.customServerIndex() {
+		m.cursor = m.customServerIndex()
+		m.customServer = true
+	}
+	if err := removeRecentServer(m.configManager, removed); err != nil {
+		m.err = fmt.Errorf("could not save recent servers: %w", err)
+	}
+	return m
 }
 
 func (m ConnectionSetupModel) handleConfigureRPC(msg tea.KeyPressMsg) (screenModel, tea.Cmd) {
@@ -508,10 +574,12 @@ func (m ConnectionSetupModel) handleComplete(msg tea.KeyPressMsg) (screenModel, 
 	switch msg.String() {
 	case "enter":
 		if m.returnToSettings {
-			return m, func() tea.Msg { return BackendChosenMsg{Then: StateSettings} }
+			fallback := m.previousBackend
+			return m, func() tea.Msg { return BackendChosenMsg{Then: StateSettings, FallbackBackend: fallback} }
 		}
 		if m.returnToUnlock {
-			return m, func() tea.Msg { return BackendChosenMsg{Then: StateUnlock} }
+			fallback := m.previousBackend
+			return m, func() tea.Msg { return BackendChosenMsg{Then: StateUnlock, FallbackBackend: fallback} }
 		}
 		return m, Navigate(StateWalletSetup)
 	}
@@ -528,6 +596,12 @@ func (m ConnectionSetupModel) testConnection() tea.Cmd {
 		}
 
 		if err := b.Connect(); err != nil {
+			var pe *backend.PinMismatchError
+			if errors.As(err, &pe) {
+				// The server is reachable but its key changed. Save it and
+				// let the dashboard re-trust prompt handle acceptance.
+				return ConnectionTestMsg{Success: true, PinMismatch: pe}
+			}
 			return ConnectionTestMsg{Success: false, Error: err}
 		}
 		defer func() { _ = b.Disconnect() }()
@@ -642,70 +716,7 @@ func (m ConnectionSetupModel) serverName() string {
 }
 
 func (m ConnectionSetupModel) saveConfig() error {
-	// Load existing config to preserve other settings
-	existing, _ := m.configManager.Load()
-	cfg := &config.AppConfig{
-		Version:          1,
-		FirstRunComplete: true,
-		Backend:          m.buildBackendConfig(),
-	}
-
-	// Merge existing settings
-	if existing != nil {
-		cfg.LastWalletName = existing.LastWalletName
-		cfg.DisplayUnit = existing.DisplayUnit
-		cfg.GapLimit = existing.GapLimit
-		cfg.RecentServers = existing.RecentServers
-		cfg.ExplorerURL = existing.ExplorerURL
-	}
-
-	// Add current server to recent servers (Electrum only)
-	if m.selectedBackendType == backend.BackendTypeElectrum && cfg.Backend.Electrum != nil {
-		ec := cfg.Backend.Electrum
-		saved := backend.SavedServer{
-			Name:   m.serverName(),
-			Host:   ec.Host,
-			Port:   ec.Port,
-			UseSSL: ec.UseSSL,
-			UseTor: ec.UseTor,
-		}
-
-		// Deduplicate by host:port and prepend
-		deduped := []backend.SavedServer{saved}
-		for _, rs := range cfg.RecentServers {
-			if rs.Host == saved.Host && rs.Port == saved.Port {
-				continue
-			}
-			deduped = append(deduped, rs)
-		}
-		// Cap at 5
-		if len(deduped) > 5 {
-			deduped = deduped[:5]
-		}
-		cfg.RecentServers = deduped
-	}
-
-	return m.configManager.Save(cfg)
-}
-
-// saveRecentServers persists the current recent servers list (for deletions)
-func (m ConnectionSetupModel) saveRecentServers() error {
-	if m.configManager == nil {
-		return nil
-	}
-	existing, err := m.configManager.Load()
-	if err != nil {
-		return err
-	}
-	if existing == nil {
-		return nil
-	}
-	existing.RecentServers = m.recentServers
-	if err := m.configManager.Save(existing); err != nil {
-		debugLog("[CONNECTION] saving recent servers failed: %v", err)
-		return err
-	}
-	return nil
+	return saveBackendConfig(m.configManager, m.buildBackendConfig(), m.serverName())
 }
 
 func (m ConnectionSetupModel) getPreviousStep() ConnectionSetupStep {
@@ -878,6 +889,12 @@ func (m ConnectionSetupModel) viewConfigureElectrum() string {
 	if m.width > 0 && helpWidth > m.width {
 		helpWidth = m.width
 	}
+	if m.pendingRemove != nil {
+		prompt := fmt.Sprintf("Remove %s? y confirm • any other key cancel", m.pendingRemove.Name)
+		help := styles.FixedWidth(helpWidth).Render(
+			styles.WarningText.Render(truncateDisplay(prompt, helpWidth)))
+		return styles.CenterHorizontal(title+"\n"+subtitle+menu+"\n"+help, m.width)
+	}
 	help := styles.FixedWidth(helpWidth).Render(styles.RenderHelp(items...))
 
 	return styles.CenterHorizontal(title+"\n"+subtitle+menu+"\n"+help, m.width)
@@ -934,7 +951,11 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 	case ButtonTesting:
 		button = m.spinner.View() + " " + styles.TestingStatusStyle.Render("Testing connection...")
 	case ButtonSuccess:
-		button = styles.SuccessText.Render("✓ Connected! Press Enter to continue")
+		if m.pinMismatch != nil {
+			button = styles.WarningText.Render("! Server key changed - press Enter to continue")
+		} else {
+			button = styles.SuccessText.Render("✓ Connected! Press Enter to continue")
+		}
 	case ButtonRetry:
 		button = styles.ErrorText.Render("✗ Connection failed - Press Enter to retry")
 	}
@@ -942,6 +963,7 @@ func (m ConnectionSetupModel) viewTestConnection() string {
 		lipgloss.Width(styles.HighlightText.Render("[ Connect ]")),
 		lipgloss.Width(m.spinner.View()+" "+styles.TestingStatusStyle.Render("Testing connection...")),
 		lipgloss.Width(styles.SuccessText.Render("✓ Connected! Press Enter to continue")),
+		lipgloss.Width(styles.WarningText.Render("! Server key changed - press Enter to continue")),
 		lipgloss.Width(styles.ErrorText.Render("✗ Connection failed - Press Enter to retry")),
 	)
 	button = styles.FixedWidth(buttonWidth).Render(button)
@@ -1005,10 +1027,13 @@ func (m ConnectionSetupModel) getButtonAction() string {
 func (m ConnectionSetupModel) viewComplete() string {
 	title := styles.TitleStyle.Render("Connection Configured")
 
-	success := styles.SuccessBoxStyle.Render(
-		styles.SuccessText.Render("Connection successful!\n\n") +
-			styles.NormalText.Render("Your connection settings have been saved."),
-	)
+	message := styles.SuccessText.Render("Connection successful!\n\n") +
+		styles.NormalText.Render("Your connection settings have been saved.")
+	if m.pinMismatch != nil {
+		message = styles.WarningText.Render("Server key changed.") + "\n\n" +
+			styles.NormalText.Render("The connection is saved; confirm the new key on the dashboard.")
+	}
+	success := styles.SuccessBoxStyle.Render(message)
 
 	help := styles.RenderHelp(styles.HK("enter", "continue"))
 

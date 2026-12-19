@@ -698,6 +698,80 @@ func TestConnectionElectrumLayoutStable(t *testing.T) {
 		requireHelperOnSelectedLine(t, view, names[cursor], descs[cursor])
 		assertFits(t, view, 80)
 	}
+
+	// The remove confirmation replaces the help row without moving the frame.
+	m.cursor = len(publicServers)
+	m.customServer = false
+	confirm := m
+	confirm.pendingRemove = &confirm.recentServers[0]
+	promptView := confirm.View()
+	if got := requireLineCount(t, promptView); got != wantLines {
+		t.Fatalf("confirm lines = %d, want %d", got, wantLines)
+	}
+	for i, text := range fixed {
+		if text == "↑/↓ navigate" {
+			continue
+		}
+		if got := requireTextPosition(t, promptView, text); got != wantFixed[i] {
+			t.Fatalf("confirm: %q moved from %+v to %+v", text, wantFixed[i], got)
+		}
+	}
+	for i, name := range names {
+		if got := requireTextPosition(t, promptView, name); got != wantNames[i] {
+			t.Fatalf("confirm: %q moved from %+v to %+v", name, wantNames[i], got)
+		}
+	}
+	if pos := requireTextPosition(t, promptView, "Remove My Node?"); pos.line != wantFixed[5].line {
+		t.Fatalf("confirm prompt line = %d, want %d", pos.line, wantFixed[5].line)
+	}
+	assertFits(t, promptView, 80)
+}
+
+func TestConnectionTestKeyChangedLayoutStable(t *testing.T) {
+	m := NewConnectionSetupModel(nil, false)
+	m.width, m.height = 80, 24
+	m.step = StepTestConnection
+	m.buttonState = ButtonSuccess
+
+	base := m.View()
+	wantLines := requireLineCount(t, base)
+	wantTitle := requireTextPosition(t, base, "Test Connection")
+	wantInfo := requireTextPosition(t, base, "Electrum:")
+	wantButton := requireTextPosition(t, base, "Connected")
+	wantHelp := requireTextPosition(t, base, "enter continue")
+
+	changed := m
+	changed.pinMismatch = &backend.PinMismatchError{
+		Server:    "electrum.example:50002",
+		Pinned:    strings.Repeat("a", 64),
+		Presented: strings.Repeat("b", 64),
+	}
+	view := changed.View()
+	if got := requireLineCount(t, view); got != wantLines {
+		t.Fatalf("key changed lines = %d, want %d", got, wantLines)
+	}
+	if got := requireTextPosition(t, view, "Test Connection"); got != wantTitle {
+		t.Fatalf("title moved from %+v to %+v", wantTitle, got)
+	}
+	if got := requireTextPosition(t, view, "Electrum:"); got != wantInfo {
+		t.Fatalf("info moved from %+v to %+v", wantInfo, got)
+	}
+	if got := requireTextPosition(t, view, "Server key changed"); got.line != wantButton.line {
+		t.Fatalf("key changed button line = %d, want %d", got.line, wantButton.line)
+	}
+	if got := requireTextPosition(t, view, "enter continue"); got != wantHelp {
+		t.Fatalf("help moved from %+v to %+v", wantHelp, got)
+	}
+	assertFits(t, view, 80)
+
+	m.step = StepConnectionComplete
+	changed.step = StepConnectionComplete
+	complete := changed.View()
+	wantCompleteLines := requireLineCount(t, m.View())
+	if got := requireLineCount(t, complete); got != wantCompleteLines {
+		t.Fatalf("complete key changed lines = %d, want %d", got, wantCompleteLines)
+	}
+	assertFits(t, complete, 80)
 }
 
 func TestSendUTXOSelectionLayoutStable(t *testing.T) {
